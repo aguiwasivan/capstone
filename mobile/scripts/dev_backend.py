@@ -16,4 +16,4 @@ settings.ALLOWED_HOSTS = list(set(settings.ALLOWED_HOSTS + [args.host, '127.0.0.
 # This helper serves HTTP on a private development LAN, never production.
 settings.SECURE_SSL_REDIRECT = False
 from django.core.management import execute_from_command_line
-execute_from_command_line(['manage.py', 'runserver', f'0.0.0.0:{args.port}', '--noreload'])
+execute_from_command_line(['manage.py', 'runserver', f'{args.host}:{args.port}', '--noreload'])

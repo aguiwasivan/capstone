@@ -1,13 +1,14 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 import * as SecureStore from 'expo-secure-store';
-import { ApiClient, ApiError, normalizeServer } from '../lib/client';
+import * as Updates from 'expo-updates';
+import { ApiClient, ApiError, apiConfiguration, loginServer, normalizeServer, serverMatches } from '../lib/client';
 import { canReserve, canReview } from '../lib/properties';
 import type { Property, Snapshot, Tokens, User } from '../lib/types';
 import { PortalSync, REFRESH_INTERVAL_MS, type SyncGroup } from '../lib/sync';
 
 const empty: Snapshot = { properties: [], reservations: [], notices: [] };
-const defaultServer = process.env.EXPO_PUBLIC_API_URL || 'http://10.0.2.2:8001/api/';
+const { locked: releaseApiLocked, server: defaultServer } = apiConfiguration(__DEV__, Updates.channel, process.env.EXPO_PUBLIC_RELEASE_API_LOCK === 'true', process.env.EXPO_PUBLIC_API_URL);
 const Context = createContext<PortalValue | null>(null);
 type PortalValue = {
   user: User | null; booting: boolean; server: string; data: Snapshot; refreshing: boolean; syncing: boolean;
@@ -57,9 +58,10 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
     try {
       const [url, saved] = await Promise.all([SecureStore.getItemAsync('portal.server'), SecureStore.getItemAsync('portal.tokens')]);
       setError('');
-      const normalized = normalizeServer(url || defaultServer);
+      const normalized = normalizeServer(releaseApiLocked ? defaultServer : (url || defaultServer));
+      const savedServerMatches = !releaseApiLocked || serverMatches(url, normalized);
       setServer(normalized);
-      if (saved) {
+      if (saved && savedServerMatches) {
         const api = makeClient(normalized);
         const tokens = JSON.parse(saved) as Tokens;
         if (!tokens.access || !tokens.refresh) throw new Error('Please sign in again.');
@@ -81,7 +83,7 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
   }, [restore]);
 
   const login = async (url: string, username: string, password: string) => {
-    const normalized = normalizeServer(url);
+    const normalized = loginServer(url, defaultServer, releaseApiLocked);
     const api = makeClient(normalized);
     // Bind saved tokens to their server before storing a successful login.
     await saveTokens(null);
