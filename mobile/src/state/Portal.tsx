@@ -2,18 +2,19 @@ import React, { createContext, useCallback, useContext, useEffect, useRef, useSt
 import { AppState } from 'react-native';
 import * as SecureStore from 'expo-secure-store';
 import { ApiClient, ApiError, normalizeServer } from '../lib/client';
-import { buildProperties, canReserve, canReview } from '../lib/properties';
-import type { Blueprint, Lot, Notice, Property, Reservation, Snapshot, Tokens, User } from '../lib/types';
+import { canReserve, canReview } from '../lib/properties';
+import type { Property, Snapshot, Tokens, User } from '../lib/types';
+import { PortalSync, REFRESH_INTERVAL_MS, type SyncGroup } from '../lib/sync';
 
 const empty: Snapshot = { properties: [], reservations: [], notices: [] };
 const defaultServer = process.env.EXPO_PUBLIC_API_URL || 'http://10.0.2.2:8001/api/';
 const Context = createContext<PortalValue | null>(null);
 type PortalValue = {
-  user: User | null; booting: boolean; server: string; data: Snapshot; refreshing: boolean;
-  busy: boolean; lastSync: number; error: string;
+  user: User | null; booting: boolean; server: string; data: Snapshot; refreshing: boolean; syncing: boolean;
+  busy: boolean; lastSync: number; error: string; startupError: string; startupMessage: string; syncReady: boolean; loading: SyncGroup[]; loaded: SyncGroup[]; groupErrors: Partial<Record<SyncGroup, string>>;
   login: (server: string, username: string, password: string) => Promise<void>;
-  logout: () => Promise<void>; restore: () => Promise<void>;
-  refresh: () => Promise<Snapshot>; reserve: (property: Property) => Promise<void>;
+  logout: () => Promise<void>; restore: () => Promise<void>; dismissStartupError: () => void;
+  refresh: () => Promise<Snapshot>; loadGroups: (groups: SyncGroup[]) => Promise<Snapshot>; reserve: (property: Property) => Promise<void>;
   review: (id: number, action: 'approve' | 'decline') => Promise<void>;
 };
 
@@ -24,10 +25,18 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
   const [client, setClient] = useState<ApiClient | null>(null);
   const [data, setData] = useState<Snapshot>(empty);
   const [refreshing, setRefreshing] = useState(false);
+  const [syncing, setSyncing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [lastSync, setLastSync] = useState(0);
   const [error, setError] = useState('');
-  const flight = useRef<Promise<Snapshot> | null>(null);
+  const [startupError, setStartupError] = useState('');
+  const [startupMessage, setStartupMessage] = useState('Loading your account...');
+  const [syncReady, setSyncReady] = useState(false);
+  const [loading, setLoading] = useState<SyncGroup[]>([]);
+  const [loaded, setLoaded] = useState<SyncGroup[]>([]);
+  const [groupErrors, setGroupErrors] = useState<Partial<Record<SyncGroup, string>>>({});
+  const activeGroups = useRef(new Set<SyncGroup>());
+  const sync = useRef<PortalSync | null>(null);
   const mutation = useRef(false);
   const session = useRef(0);
   const storageQueue = useRef(Promise.resolve());
@@ -44,6 +53,7 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
   }), [saveTokens]);
 
   const restore = useCallback(async () => {
+    setBooting(true); setStartupError(''); setStartupMessage('Loading your account...');
     try {
       const [url, saved] = await Promise.all([SecureStore.getItemAsync('portal.server'), SecureStore.getItemAsync('portal.tokens')]);
       setError('');
@@ -54,10 +64,15 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
         const tokens = JSON.parse(saved) as Tokens;
         if (!tokens.access || !tokens.refresh) throw new Error('Please sign in again.');
         api.setTokens(tokens);
+        setStartupMessage('Connecting to CityFavor...');
         const profile = await api.request<User>('profile/');
         setClient(api); setUser(profile);
       }
-    } catch (caught) { setError(caught instanceof Error ? caught.message : 'Unable to restore your session.'); }
+    } catch (caught) {
+      const message = caught instanceof Error ? caught.message : 'Unable to restore your session.';
+      if (caught instanceof ApiError && [400, 401, 403].includes(caught.status)) setError(message);
+      else setStartupError(message);
+    }
     finally { setBooting(false); }
   }, [makeClient]);
   useEffect(() => {
@@ -74,75 +89,75 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
     const profile = await api.login(username.trim(), password);
     session.current++;
     setServer(normalized); setClient(api); setUser(profile); setError('');
-    setData(empty); setLastSync(0);
+    activeGroups.current.clear(); setLoaded([]); setLoading([]); setGroupErrors({}); setData(empty); setLastSync(0);
   };
   const logout = async () => {
     session.current++;
     client?.setTokens(null);
     setUser(null); setClient(null); setData(empty); setLastSync(0); setError('');
-    flight.current = null;
+    sync.current?.stop(); sync.current = null; activeGroups.current.clear(); setLoaded([]); setLoading([]); setGroupErrors({}); setSyncReady(false);
     await saveTokens(null);
   };
-  const refresh = useCallback((): Promise<Snapshot> => {
-    if (!client || !user) return Promise.reject(new ApiError('Please sign in.', 401));
-    if (flight.current) return flight.current;
-    const version = session.current;
+  const refresh = useCallback(async (): Promise<Snapshot> => {
+    if (!sync.current) throw new ApiError('Please sign in.', 401);
     setRefreshing(true);
-    const pending = (async () => {
-      try {
-        const [lots, blueprints, reservations, notices] = await Promise.all([
-          client.request<Lot[]>('lots/'), client.request<Blueprint[]>('blueprints/'),
-          client.request<Reservation[]>('reservation-requests/'), client.request<Notice[]>('notifications/'),
-        ]);
-        if (version !== session.current) throw new ApiError('Session changed.', 401);
-        const next = { properties: buildProperties(lots, blueprints), reservations, notices };
-        setData(next); setError(''); setLastSync(Date.now());
-        return next;
-      } catch (caught) {
-        if (version === session.current) setError(caught instanceof Error ? caught.message : 'Could not refresh.');
-        throw caught;
-      } finally {
-        if (version === session.current) { setRefreshing(false); flight.current = null; }
-      }
-    })();
-    flight.current = pending;
-    return pending;
-  }, [client, user]);
+    try { return await sync.current.refresh(true, [...activeGroups.current]); }
+    finally { setRefreshing(false); }
+  }, []);
+  const loadGroups = useCallback((groups: SyncGroup[]): Promise<Snapshot> => {
+    if (!sync.current) return Promise.reject(new ApiError('Please wait for the portal to connect.'));
+    groups.forEach((group) => activeGroups.current.add(group));
+    return sync.current.refresh(false, groups);
+  }, []);
   useEffect(() => {
-    if (!user) return;
-    const update = () => { if (AppState.currentState === 'active') void refresh().catch(() => {}); };
-    void refresh().catch(() => {});
-    const timer = setInterval(update, 15000);
-    const subscription = AppState.addEventListener('change', (state) => { if (state === 'active') update(); });
-    return () => { clearInterval(timer); subscription.remove(); flight.current = null; };
-  }, [user, refresh]);
-
-  const perform = async (operation: (snapshot: Snapshot) => Promise<void>) => {
+    if (!client || !user) return;
+    const version = session.current;
+    const engine = new PortalSync(client, (state) => {
+      if (version !== session.current) return;
+      setSyncReady(true); setData(state.data); setLastSync(state.lastSync);
+      setError(state.error); setSyncing(state.loading.length > 0); setLoading(state.loading); setLoaded(state.loaded); setGroupErrors(state.groupErrors);
+    }, Date.now, user.role);
+    sync.current = engine; engine.start();
+    const update = (force = false) => {
+      if (AppState.currentState === 'active') void engine.refresh(force, [...activeGroups.current]).catch(() => {});
+    };
+    update();
+    const timer = setInterval(update, REFRESH_INTERVAL_MS);
+    const subscription = AppState.addEventListener('change', (state) => { if (state === 'active') update(true); });
+    return () => {
+      clearInterval(timer); subscription.remove(); engine.stop();
+      if (sync.current === engine) { sync.current = null; setSyncReady(false); }
+    };
+  }, [client, user]);
+  const perform = async (required: SyncGroup[], operation: (snapshot: Snapshot) => Promise<void>) => {
     if (mutation.current) throw new Error('Please wait for the current request.');
+    const engine = sync.current;
+    if (!engine) throw new ApiError('Please sign in.', 401);
     mutation.current = true; setBusy(true);
+    let attempted = false;
     try {
-      const snapshot = await refresh();
+      const snapshot = await engine.refresh(true, required);
+      attempted = true;
       await operation(snapshot);
-      // The write succeeded even if the subsequent refresh cannot reach the server.
-      await refresh().catch(() => {});
-    } catch (caught) {
-      await refresh().catch(() => {});
-      throw caught;
-    } finally { mutation.current = false; setBusy(false); }
+    } finally {
+      // Reads may confirm an uncertain write, but writes are never automatically retried.
+      if (attempted) void engine.refreshAfterWrite([...new Set([...activeGroups.current, ...required])]).catch(() => {});
+      mutation.current = false; setBusy(false);
+    }
   };
-  const reserve = async (property: Property) => perform(async (snapshot) => {
+  const reserve = async (property: Property) => perform(['inventory'], async (snapshot) => {
     const fresh = snapshot.properties.find((item) => item.key === property.key);
     if (!fresh || !user || !canReserve(user.role, fresh)) throw new Error('This lot is no longer available for reservation.');
     await client!.request('reservation-requests/', { method: 'POST', body: JSON.stringify({ lot_id: fresh.reservationId }) });
   });
-  const review = async (id: number, action: 'approve' | 'decline') => perform(async (snapshot) => {
+  const review = async (id: number, action: 'approve' | 'decline') => perform(['inventory', 'reservations'], async (snapshot) => {
     if (!user || !canReview(user.role)) throw new Error('Your role cannot review reservations.');
     const reservation = snapshot.reservations.find((item) => item.id === id);
     if (!reservation || reservation.status !== 'pending') throw new Error('This reservation has already been reviewed.');
     if (action === 'approve' && !['available', 'pending'].includes(reservation.lot.status)) throw new Error('This lot is no longer available for approval.');
     await client!.request(`reservation-requests/${id}/${action}/`, { method: 'POST' });
   });
-  return <Context.Provider value={{ user, booting, server, data, refreshing, busy, lastSync, error, login, logout, restore, refresh, reserve, review }}>{children}</Context.Provider>;
+  return <Context.Provider value={{ user, booting, server, data, refreshing, syncing, busy, lastSync, error, startupError, startupMessage, syncReady, loading, loaded, groupErrors, login, logout, restore, dismissStartupError: () => setStartupError(''), refresh, loadGroups, reserve, review }}>{children}</Context.Provider>;
 }
 export function usePortal() {
   const value = useContext(Context);

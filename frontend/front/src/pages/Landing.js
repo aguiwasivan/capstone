@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { ArrowDown, ArrowRight, ArrowUpRight, Building2, Check, ChevronDown, Clock3, Compass, House, MapPin, Menu, Search, Send, ShieldCheck, UsersRound, X } from "lucide-react";
+import { ArrowDown, ArrowRight, ArrowUpRight, Building2, Check, Compass, House, MapPin, Menu, Send, UsersRound, X } from "lucide-react";
 import "./styles/Landing.css";
 
 const navigation = [["home", "Home"], ["about", "About"], ["services", "Services"], ["properties", "Properties"], ["contact", "Contact"]];
@@ -14,9 +14,6 @@ const services = [
   { icon: UsersRound, title: "Agent Assistance", text: "Take the next step with a little more clarity. Connect with our team for guidance throughout your property journey." },
   { icon: Compass, title: "Property Investment", text: "See the potential beyond the property. Explore opportunities with your goals, budget, and long-term plans in mind." },
 ];
-function goToSection(id) {
-  document.getElementById(id)?.scrollIntoView({ behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
-}
 function Brand() {
   return <a href="#home" className="cf-brand" aria-label="CityFavor home"><span className="cf-brand-mark"><House size={23} strokeWidth={1.6} /></span><span>CityFavor<span className="cf-brand-caption">REAL ESTATE · PHILIPPINES</span></span></a>;
 }
@@ -24,9 +21,6 @@ export default function Landing() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
   const [active, setActive] = useState("home");
-  const [location, setLocation] = useState("");
-  const [propertyType, setPropertyType] = useState("");
-  const [filters, setFilters] = useState(null);
   const [contactStatus, setContactStatus] = useState("");
   const [selected, setSelected] = useState(null);
   const menuButton = useRef(null);
@@ -56,13 +50,6 @@ export default function Landing() {
     return () => document.removeEventListener("keydown", close);
   }, [menuOpen]);
   useEffect(() => { if (selected && dialog.current && !dialog.current.open) dialog.current.showModal(); }, [selected]);
-  const shownProperties = properties.filter(property => !filters || (
-    property.location.toLowerCase().includes(filters.location.toLowerCase()) && (!filters.type || property.type === filters.type)
-  ));
-  function resetFilters() { setFilters(null); setLocation(""); setPropertyType(""); }
-  function handleSearch(event) {
-    event.preventDefault(); setFilters({ location: location.trim(), type: propertyType }); goToSection("properties");
-  }
   function handleContact(event) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
@@ -90,21 +77,14 @@ export default function Landing() {
         <div className="cf-container cf-hero-content"><div className="cf-eyebrow cf-eyebrow-light">YOUR NEXT CHAPTER STARTS HERE</div><h1>Find your<br /><span>dream home.</span></h1><p>A place to belong. A future to build.<br />Discover your next home across the Philippines.</p><div className="cf-hero-actions"><Link to="/login" className="cf-button cf-button-primary">Get Started <ArrowUpRight size={18} /></Link><a href="#properties" className="cf-text-link">Explore properties <ArrowRight size={18} /></a></div></div>
         <div className="cf-hero-bottom cf-container"><span><MapPin size={15} /> Rooted in the Philippines. Built around you.</span><a href="#about" aria-label="Discover CityFavor"><ArrowDown size={19} /></a></div>
       </section>
-      <div className="cf-container cf-search-wrap"><form className="cf-search-panel" onSubmit={handleSearch} aria-label="Search example properties">
-        <label className="cf-search-field"><MapPin size={21} /><span><span className="cf-field-title">Location</span><input name="location" value={location} onChange={event => setLocation(event.target.value)} placeholder="Where would you like to live?" /></span></label>
-        <label className="cf-search-field"><House size={21} /><span><span className="cf-field-title">Property type</span><span className="cf-select-wrap"><select name="propertyType" value={propertyType} onChange={event => setPropertyType(event.target.value)}><option value="">All property types</option><option>House</option><option>Condo</option><option>Townhouse</option></select><ChevronDown size={16} /></span></span></label>
-        <button className="cf-button cf-button-primary" type="submit"><Search size={19} /> Find a property</button>
-      </form><p className="cf-search-note">A little inspiration to get started. Search the example properties below.</p></div>
-      <section className="cf-container cf-stats" aria-label="Illustrative company statistics"><div className="cf-stat-grid">{[[Building2, "500+", "Properties"], [UsersRound, "200+", "Happy clients"], [ShieldCheck, "50+", "Agents"], [Clock3, "15", "Years of experience"]].map(([Icon, number, label]) => <div className="cf-stat" key={label}><Icon size={23} strokeWidth={1.5} /><div><strong>{number}</strong><span>{label}</span></div></div>)}</div><p>Illustrative figures for this preview; not verified company statistics.</p></section>
       <section id="about" className="cf-section cf-container cf-about">
-        <div className="cf-about-visual" data-cf-reveal><img src="https://images.unsplash.com/photo-1600210492486-724fe5c67fb0?auto=format&fit=crop&w=1000&q=80" alt="Bright living room with natural textures and comfortable seating" loading="lazy" width="1000" height="1120" /><div className="cf-image-note"><span className="cf-note-icon"><House size={26} strokeWidth={1.4} /></span><div>More than a property.<strong>A place to call home.</strong></div></div><span className="cf-image-label">THOUGHTFUL SPACES. NEW POSSIBILITIES.</span></div>
+        <div className="cf-about-visual" data-cf-reveal><img src="https://images.unsplash.com/photo-1600210492486-724fe5c67fb0?auto=format&fit=crop&w=1000&q=80" alt="Bright living room with natural textures and comfortable seating" loading="lazy" width="1000" height="1120" /></div>
         <div className="cf-about-copy" data-cf-reveal><div className="cf-eyebrow">THE CITYFAVOR WAY</div><h2>Good places.<br />Even better beginnings.</h2><p>Finding the right property is about more than an address. It is about the life you want to build there.</p><p>CityFavor brings buyers, sellers, and investors closer to real estate opportunities across the Philippines, with a property discovery experience designed to make your next step feel simpler.</p><h3>Why choose CityFavor?</h3><ul className="cf-benefits"><li><Check size={16} /> Reliable service, with your needs at the centre</li><li><Check size={16} /> Guidance for a more informed decision</li><li><Check size={16} /> A simpler way to discover your next property</li></ul><a href="#services" className="cf-inline-link">Get to know our services <ArrowUpRight size={18} /></a></div>
       </section>
       <section id="services" className="cf-services cf-section"><div className="cf-container"><div className="cf-section-heading" data-cf-reveal><div><div className="cf-eyebrow">HERE FOR EVERY STEP</div><h2>Your property journey,<br />with a clearer direction.</h2></div><p>From that first look to your next big move,<br className="cf-desktop-break" /> discover how we can help.</p></div><div className="cf-services-grid">{services.map(({ icon: Icon, title, text }, index) => <article className="cf-service-card" key={title} data-cf-reveal><div className="cf-service-top"><span className="cf-service-icon"><Icon size={28} strokeWidth={1.4} /></span><span className="cf-service-number">0{index + 1}</span></div><h3>{title}</h3><p>{text}</p><a href={index === 0 ? "#properties" : "#contact"} className="cf-inline-link">{index === 0 ? "Explore properties" : "Let's talk"}<ArrowUpRight size={18} /><span className="cf-sr-only"> about {title.toLowerCase()}</span></a></article>)}</div></div></section>
       <section id="properties" className="cf-section cf-container"><div className="cf-section-heading" data-cf-reveal><div><div className="cf-eyebrow">FIND YOUR KIND OF HOME</div><h2>Places to picture<br />your future.</h2></div><div className="cf-heading-aside"><p>Different spaces. The same feeling of possibility.</p><Link to="/login" className="cf-inline-link">Explore with CityFavor <ArrowUpRight size={18} /></Link></div></div>
-        <div className="cf-listing-toolbar"><span>Featured properties <span className="cf-sample-label">Example listings</span></span><span className="cf-results" role="status">{filters ? `${shownProperties.length} of ${properties.length} examples match your filters` : "A selection to inspire your search"}</span>{filters && <button type="button" className="cf-reset" onClick={resetFilters}>Clear filters <X size={14} /></button>}</div>
-        <div className="cf-properties-grid">{shownProperties.map(property => <PropertyCard key={property.id} property={property} onDetails={() => setSelected(property)} />)}</div>
-        {!shownProperties.length && <div className="cf-empty"><Search size={28} /><h3>No example properties match yet.</h3><p>Try Laguna, Makati, or Batangas, or clear your filters to see all three examples.</p><button type="button" className="cf-button cf-button-primary" onClick={resetFilters}>Show all examples <ArrowRight size={17} /></button></div>}
+        <div className="cf-listing-toolbar"><span>Featured properties <span className="cf-sample-label">Example listings</span></span><span className="cf-results">A selection to inspire your search</span></div>
+        <div className="cf-properties-grid">{properties.map(property => <PropertyCard key={property.id} property={property} onDetails={() => setSelected(property)} />)}</div>
         <p className="cf-listing-note">These properties and prices are illustrative examples, not a live inventory. Sign in to explore the property portal.</p>
       </section>
       <section id="contact" className="cf-contact cf-section"><div className="cf-container cf-contact-grid"><div className="cf-contact-copy" data-cf-reveal><div className="cf-eyebrow cf-eyebrow-light">LET'S FIND YOUR NEXT CHAPTER</div><h2>A good conversation.<br />A great place to start.</h2><p>Looking for a home, exploring an investment, or simply working out what comes next? Tell us what you have in mind.</p><div className="cf-contact-detail"><MapPin size={21} /><div><strong>Made for your move in the Philippines</strong><span>Verified office and contact details will be published here when available.</span></div></div><div className="cf-contact-signin"><span>Already part of CityFavor?</span><Link to="/login">Sign in to your account <ArrowUpRight size={17} /></Link></div></div>

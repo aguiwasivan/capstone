@@ -138,3 +138,27 @@ class BlueprintMembershipTests(TestCase):
         response = self.request(ReservationRequestListCreateView, self.client_user, 'post', {'lot_id': str(draft_lot.pk)})
         self.assertEqual(response.status_code, 400)
         self.assertEqual(ReservationRequest.objects.count(), 0)
+
+    def test_ambiguous_blueprint_identity_cannot_create_reservation(self):
+        BlueprintLot.objects.create(blueprint=self.published, block_number='B', lot_number='Lot 115')
+        response = self.request(ReservationRequestListCreateView, self.client_user, 'post', {'lot_id': str(self.mapped.pk)})
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(ReservationRequest.objects.count(), 0)
+        self.assertFalse(Lot.objects.filter(subdivision__name='Membership').exists())
+
+    def test_single_lot_edit_keeps_reservation_status_on_map_and_in_analytics(self):
+        from .analytics_sync import sync_blueprint_lot
+        from .views import BlueprintLotDetailView, build_reservation_analytics
+        inventory = sync_blueprint_lot(self.mapped)
+        ReservationRequest.objects.create(lot=inventory, client=self.client_user, status='approved')
+        response = self.request(BlueprintLotDetailView, self.admin, 'patch', {'status': 'available'}, pk=self.mapped.pk)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data['status'], 'reserved')
+        self.mapped.refresh_from_db()
+        inventory.refresh_from_db()
+        self.assertEqual(self.mapped.status, 'reserved')
+        self.assertEqual(inventory.status, 'reserved')
+        analytics = build_reservation_analytics({})
+        self.assertEqual(analytics['summary']['total_reservations'], 1)
+        self.assertEqual(analytics['most_reserved_lots'][0]['lot_id'], inventory.pk)
+        self.assertEqual(analytics['most_reserved_lots'][0]['lot_status'], 'reserved')

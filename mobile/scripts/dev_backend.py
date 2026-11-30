@@ -13,5 +13,7 @@ sys.path.insert(0, str(backend))
 os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'backend.settings')
 from django.conf import settings
 settings.ALLOWED_HOSTS = list(set(settings.ALLOWED_HOSTS + [args.host, '127.0.0.1', 'localhost', '10.0.2.2']))
+# This helper serves HTTP on a private development LAN, never production.
+settings.SECURE_SSL_REDIRECT = False
 from django.core.management import execute_from_command_line
 execute_from_command_line(['manage.py', 'runserver', f'0.0.0.0:{args.port}', '--noreload'])

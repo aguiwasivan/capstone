@@ -1368,36 +1368,9 @@ def update_lot_status(pk, next_status):
 
 
 def blueprint_lot_to_reservation_lot(blueprint_lot):
-    synced_lot = sync_blueprint_lot(blueprint_lot)
-    if synced_lot is not None:
-        return synced_lot
-    subdivision_name = blueprint_lot.blueprint.title or 'Subdivision Blueprint'
-    subdivision, _ = Subdivision.objects.get_or_create(name=subdivision_name)
-    lot_number_text = str(blueprint_lot.lot_number or '').strip()
-    lot_number_digits = ''.join(character for character in lot_number_text if character.isdigit())
-    lot_number = int(lot_number_digits) if lot_number_digits else 0
-    area_value = blueprint_lot.area_sqm or blueprint_lot.size or 0
-
-    try:
-        area = max(int(float(area_value or 0)), 1)
-    except (TypeError, ValueError):
-        area = 1
-
-    lot, _ = Lot.objects.get_or_create(
-        subdivision=subdivision,
-        block=blueprint_lot.block_number or '',
-        lot_number=lot_number,
-        defaults={
-            'area': area,
-            'price': blueprint_lot.price or 0,
-            'location_zone': blueprint_lot.location_zone,
-            'status': blueprint_lot.status if blueprint_lot.status in {'available', 'pending', 'reserved', 'sold', 'unavailable', 'occupied'} else 'available',
-            'polygon_points': blueprint_lot.polygon_coordinates or blueprint_lot.coordinates or [],
-        },
-    )
-
-    return lot
-
+    # A map record must have a unique published identity before it can be
+    # linked to inventory; otherwise analytics could attribute it to another lot.
+    return sync_blueprint_lot(blueprint_lot)
 
 def lot_number_as_int(value):
     digits = ''.join(character for character in str(value or '') if character.isdigit())
@@ -1496,6 +1469,8 @@ class ReservationRequestListCreateView(APIView):
             if blueprint_lot.blueprint.status != 'published':
                 return Response({'detail': 'This blueprint lot is not available for reservation yet.'}, status=status.HTTP_400_BAD_REQUEST)
             lot = blueprint_lot_to_reservation_lot(blueprint_lot)
+            if lot is None:
+                return Response({'detail': 'This lot needs a unique block and lot number before it can be reserved.'}, status=status.HTTP_400_BAD_REQUEST)
 
         if lot.status != 'available':
             return Response({'detail': 'This lot is not available.'}, status=status.HTTP_400_BAD_REQUEST)
@@ -3136,7 +3111,10 @@ class BlueprintLotDetailView(APIView):
         serializer.is_valid(raise_exception=True)
         with transaction.atomic():
             serializer.save()
-            sync_blueprint_lot(lot)
+            inventory = sync_blueprint_lot(lot)
+            if inventory and inventory.status != lot.status:
+                lot.status = inventory.status
+                lot.save(update_fields=['status'])
         return Response(BlueprintLotSerializer(lot).data)
 
     def put(self, request, pk):

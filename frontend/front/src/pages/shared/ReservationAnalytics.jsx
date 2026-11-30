@@ -319,7 +319,6 @@ export default function ReservationAnalytics({ embedded = false }) {
               <tr>
                 <th>Lot</th>
                 <th>Block</th>
-                <th>Phase</th>
                 <th>Subdivision</th>
                 <th>Reservations</th>
                 <th>Status</th>
@@ -330,7 +329,6 @@ export default function ReservationAnalytics({ embedded = false }) {
                 <tr key={lot.lot_id}>
                   <td>{lot.lot_number || "-"}</td>
                   <td>{lot.block || "-"}</td>
-                  <td>{lot.phase || "-"}</td>
                   <td>{lot.subdivision || "-"}</td>
                   <td>{lot.reservation_count}</td>
                   <td><span className={`property-status ${lot.lot_status}`}>{titleCase(lot.lot_status || "unknown")}</span></td>
@@ -338,7 +336,7 @@ export default function ReservationAnalytics({ embedded = false }) {
               ))}
               {!filteredMostReservedLots.length && (
                 <tr>
-                  <td colSpan="6">No reserved lot data found for the selected filters.</td>
+                  <td colSpan="5">No reserved lot data found for the selected filters.</td>
                 </tr>
               )}
             </tbody>

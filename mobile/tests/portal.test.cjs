@@ -53,26 +53,26 @@ test('logout during refresh cannot restore tokens', async () => {
   client.setTokens(null); resolve(json({ access: 'new' }));
   await assert.rejects(pending); assert.equal(saved, false);
 });
-const lot = { id: 1, subdivision_name: 'Park', block: '1', lot_number: 2, area: 100, price: '500000', status: 'available' };
-const mapLot = { id: 'uuid', block_number: '1', lot_number: 'Lot 2', status: 'available', area_sqm: '100', price: '500000' };
+
+const mapLot = { id: 'uuid', blueprint: 'map', block_number: '1', lot_number: 'Lot 2', status: 'available', area_sqm: '100', price: '500000' };
 const blueprint = { id: 'map', title: 'Park', status: 'published', lots: [mapLot] };
-test('web inventory and map changes are reflected without duplicated lots', () => {
-  assert.equal(buildProperties([lot], [blueprint]).length, 1);
+test('blueprint statuses are reflected with stable UUIDs and without duplicated lots', () => {
+  assert.equal(buildProperties([blueprint]).length, 1);
   for (const status of ['pending', 'reserved', 'sold']) {
-    assert.equal(buildProperties([{ ...lot, status }], [blueprint])[0].status, status);
-    assert.equal(buildProperties([lot], [{ ...blueprint, lots: [{ ...mapLot, status }] }])[0].status, status);
+
+    assert.equal(buildProperties([{ ...blueprint, lots: [{ ...mapLot, status }] }])[0].status, status);
   }
 });
 test('ambiguous map lots remain visible but cannot be reserved', () => {
-  const rows = buildProperties([lot], [{ ...blueprint, lots: [mapLot, { ...mapLot, id: 'other' }] }]);
+  const rows = buildProperties([{ ...blueprint, lots: [mapLot, { ...mapLot, id: 'other' }] }]);
   assert.equal(rows.length, 2); assert.ok(rows.every((row) => row.needsReview && !canReserve('client', row)));
 });
 test('draft and open-space map records are not offered as properties', () => {
-  assert.equal(buildProperties([], [{ ...blueprint, status: 'draft' }]).length, 0);
-  assert.equal(buildProperties([], [{ ...blueprint, lots: [{ ...mapLot, status: 'open_space' }] }]).length, 0);
+  assert.equal(buildProperties([{ ...blueprint, status: 'draft' }]).length, 0);
+  assert.equal(buildProperties([{ ...blueprint, lots: [{ ...mapLot, status: 'open_space' }] }]).length, 0);
 });
 test('role actions match existing reservation permissions', () => {
-  const property = buildProperties([lot], [blueprint])[0];
+  const property = buildProperties([blueprint])[0];
   assert.ok(canReserve('client', property));
   assert.ok(!canReserve('agent', property));
   assert.ok(!canReserve('client', { ...property, status: 'reserved' }));

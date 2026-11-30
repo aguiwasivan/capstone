@@ -396,6 +396,7 @@ export default function SalesTransactions({ embedded = false }) {
     setForm((current) => ({
       ...current,
       reservation: reservationId,
+      agent: reservation?.assigned_agent ? String(reservation.assigned_agent) : current.agent,
       client: reservation?.client || "",
       lot: reservation?.lot?.id || "",
       project: current.project || reservation?.lot?.subdivision_name || "",
@@ -431,8 +432,13 @@ export default function SalesTransactions({ embedded = false }) {
       setToast({ type: "success", message: "Sales transaction saved. Linked lots are updated automatically." });
       loadData();
       loadAvailableReservations();
-    } catch {
-      setToast({ type: "error", message: "Unable to save sales transaction. Please check required fields and reservation status." });
+    } catch (error) {
+      const message = error.response?.status >= 500
+        ? "The server could not save the sale. Please try again or check the server logs."
+        : error.response?.data
+          ? formatApiError(error.response.data)
+          : "Could not reach the server. Check your connection and try again.";
+      setToast({ type: "error", message });
     }
   };
 
@@ -799,4 +805,5 @@ export default function SalesTransactions({ embedded = false }) {
     </div>
   );
 }
+
 
