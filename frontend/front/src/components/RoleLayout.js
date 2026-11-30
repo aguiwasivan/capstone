@@ -153,7 +153,7 @@ export default function RoleLayout({ roleName, basePath, links }) {
         <div className="role-sidebar-body">
           <div className="role-sidebar-top">
             <div className="role-sidebar-header">
-              <span className="role-logo-mark" />
+              <span className="role-logo-mark"><img src={`${process.env.PUBLIC_URL}/cityfavor-mark.svg`} alt="" /></span>
               <div>
                 <h2>CityFavor</h2>
                 <p>{roleName} Panel</p>

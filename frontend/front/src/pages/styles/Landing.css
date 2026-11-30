@@ -44,7 +44,8 @@ html:has(.cf-landing) { scroll-behavior:smooth; }
 .cf-header-solid { background:var(--cf-forest); box-shadow:0 3px 24px rgba(var(--cf-color-overlay), 0.125); }
 .cf-nav { min-height:88px; display:flex; align-items:center; justify-content:space-between; gap:24px; }
 .cf-brand { display:inline-flex; align-items:center; gap:10px; font-size:var(--cf-brand-font-size); letter-spacing:-.8px; font-weight:600; line-height:1.1; flex-shrink:0; }
-.cf-brand-mark { display:grid; place-items:center; width:var(--cf-brand-icon-width); height:var(--cf-brand-icon-height); color:var(--cf-color-highlight); border:1px solid rgba(187, 247, 208, 0.600); border-radius:var(--cf-brand-icon-radius); }
+.cf-brand-mark { display:grid; place-items:center; width:46px; height:46px; }
+.cf-brand-mark img { width:100%; height:100%; object-fit:contain; }
 .cf-brand-caption { display:block; font-size:7px; font-weight:400; letter-spacing:1.7px; margin-top:7px; }
 .cf-nav-menu { display:flex; align-items:center; gap:30px; }
 .cf-nav-menu>a:not(.cf-button) { position:relative; font-size:12px; padding-block:12px; color:var(--cf-color-white); }

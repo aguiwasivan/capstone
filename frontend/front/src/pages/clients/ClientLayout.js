@@ -131,9 +131,10 @@ export default function ClientLayout() {
       <aside className="role-sidebar" aria-label="Client sidebar">
         <div>
           <div className="role-sidebar-header">
-            <span className="role-logo-mark" />
+            <span className="role-logo-mark"><img src={`${process.env.PUBLIC_URL}/cityfavor-mark.svg`} alt="" /></span>
             <div>
               <h2>CityFavor</h2>
+              <p>Client Portal</p>
             </div>
           </div>
 

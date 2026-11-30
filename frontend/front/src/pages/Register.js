@@ -102,7 +102,7 @@ export default function Register() {
     <main className="cf-auth cf-auth--register">
       <header className="cf-auth-register-header">
         <Link to="/" className="cf-auth-brand" aria-label="CityFavor home">
-          <span className="cf-auth-brand-icon"><House size={25} strokeWidth={1.6} /></span>
+          <span className="cf-auth-brand-icon"><img src={`${process.env.PUBLIC_URL}/cityfavor-mark-dark.svg`} alt="" /></span>
           <span>CityFavor<small>REAL ESTATE · PHILIPPINES</small></span>
         </Link>
         <Link to="/" className="cf-auth-home"><ArrowLeft size={16} /> Back to Home</Link>
@@ -158,3 +158,4 @@ export default function Register() {
     </main>
   );
 }
+
