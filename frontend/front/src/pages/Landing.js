@@ -15,7 +15,7 @@ const services = [
   { icon: Compass, title: "Property Investment", text: "See the potential beyond the property. Explore opportunities with your goals, budget, and long-term plans in mind." },
 ];
 function Brand() {
-  return <a href="#home" className="cf-brand" aria-label="CityFavor home"><span className="cf-brand-mark"><House size={23} strokeWidth={1.6} /></span><span>CityFavor<span className="cf-brand-caption">REAL ESTATE · PHILIPPINES</span></span></a>;
+  return <a href="#home" className="cf-brand" aria-label="CityFavor home"><span className="cf-brand-mark"><img src={`${process.env.PUBLIC_URL}/cityfavor-mark.svg`} alt="" /></span><span>CityFavor<span className="cf-brand-caption">REAL ESTATE · PHILIPPINES</span></span></a>;
 }
 export default function Landing() {
   const [menuOpen, setMenuOpen] = useState(false);

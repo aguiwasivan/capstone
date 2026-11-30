@@ -40,7 +40,7 @@ export default function Login() {
         <img className="cf-auth-story-image" src="https://images.unsplash.com/photo-1564013799919-ab600027ffc6?auto=format&fit=crop&w=1400&q=85" alt="" fetchPriority="high" />
         <div className="cf-auth-story-overlay" />
         <Link to="/" className="cf-auth-brand" aria-label="CityFavor home">
-          <span className="cf-auth-brand-icon"><House size={25} strokeWidth={1.6} /></span>
+          <span className="cf-auth-brand-icon"><img src={`${process.env.PUBLIC_URL}/cityfavor-mark.svg`} alt="" /></span>
           <span>CityFavor<small>REAL ESTATE · PHILIPPINES</small></span>
         </Link>
         <div className="cf-auth-story-copy">
