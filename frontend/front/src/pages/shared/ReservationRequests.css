@@ -19,6 +19,21 @@
   gap: 14px;
 }
 
+.request-group-heading {
+  margin: 2px 0 0;
+  color: var(--primary-strong);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.request-group-heading-reviewed {
+  margin-top: 14px;
+  padding-top: 18px;
+  border-top: 1px solid var(--border);
+}
+
 .request-card {
   display: flex;
   justify-content: space-between;

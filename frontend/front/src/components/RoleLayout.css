@@ -205,6 +205,23 @@
   overflow-wrap: anywhere;
 }
 
+.role-sidebar-badge {
+  min-width: 21px;
+  height: 21px;
+  margin-left: auto;
+  border-radius: 999px;
+  background: #dcfce7;
+  color: #166534;
+  display: inline-grid;
+  flex: 0 0 auto;
+  place-items: center;
+  padding: 0 6px;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+  box-sizing: border-box;
+}
+
 .role-sidebar-link:hover {
   background: rgba(216, 243, 228, 0.1);
   color: #ffffff;

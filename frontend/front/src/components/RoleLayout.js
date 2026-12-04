@@ -1,6 +1,7 @@
 import { useContext, useEffect, useState } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { AuthContext } from "../context/AuthContext";
+import useNotificationUnreadCount from "../hooks/useNotificationUnreadCount";
 import "./RoleLayout.css";
 
 function SidebarIcon({ name }) {
@@ -115,6 +116,7 @@ export default function RoleLayout({ roleName, basePath, links }) {
   const location = useLocation();
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const { user, logout } = useContext(AuthContext);
+  const unreadNotifications = useNotificationUnreadCount(links.some((link) => link.showUnreadBadge));
   const displayName =
     [user?.first_name, user?.last_name].filter(Boolean).join(" ") ||
     user?.username ||
@@ -189,6 +191,11 @@ export default function RoleLayout({ roleName, basePath, links }) {
                   >
                     <SidebarIcon name={link.icon} />
                     <span>{link.label}</span>
+                    {link.showUnreadBadge && unreadNotifications > 0 && (
+                      <b className="role-sidebar-badge" aria-label={`${unreadNotifications} unread notifications`}>
+                        {unreadNotifications > 99 ? "99+" : unreadNotifications}
+                      </b>
+                    )}
                   </NavLink>
                 </div>
               );

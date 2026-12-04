@@ -3,9 +3,9 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import api from "../../api";
 import TopPerformingAgentsAnalytics from "./TopPerformingAgentsAnalytics";
-import ReservationRequests from "./ReservationRequests";
+import ReservationRequests, { groupReservationRequests } from "./ReservationRequests";
 
-jest.mock("../../api", () => ({ get: jest.fn(), patch: jest.fn() }));
+jest.mock("../../api", () => ({ get: jest.fn(), patch: jest.fn(), post: jest.fn() }));
 jest.mock("../../hooks/useAnalyticsRefresh", () => () => 0);
 jest.mock("recharts", () => {
   const Container = ({ children }) => <div>{children}</div>;
@@ -57,6 +57,50 @@ test("reviewer assigns a reservation and sees the saved selection", async () => 
   expect(api.patch).toHaveBeenCalledWith("reservation-requests/7/agent/", { assigned_agent: 9 });
   expect(host.querySelector("select").value).toBe("9");
   expect(host.textContent).toContain("Agent assignment updated.");
+});
+
+test("reservation requests are grouped with pending and reviewed newest first", () => {
+  const requests = [
+    { id: 1, status: "approved", reviewed_at: "2026-01-01T10:00:00Z" },
+    { id: 2, status: "pending", created_at: "2026-01-02T10:00:00Z" },
+    { id: 3, status: "declined", reviewed_at: "2026-01-03T10:00:00Z" },
+    { id: 4, status: "pending", created_at: "2026-01-04T10:00:00Z" },
+  ];
+
+  const grouped = groupReservationRequests(requests);
+  expect(grouped.pending.map(({ id }) => id)).toEqual([4, 2]);
+  expect(grouped.reviewed.map(({ id }) => id)).toEqual([3, 1]);
+});
+
+test("an approved request immediately moves below the remaining pending requests", async () => {
+  const older = { id: 11, status: "pending", created_at: "2026-01-01T10:00:00Z", lot: { lot_number: "11" } };
+  const newer = { id: 12, status: "pending", created_at: "2026-01-02T10:00:00Z", lot: { lot_number: "12" } };
+  api.get.mockImplementation((url) => Promise.resolve({ data: url === "reservation-agents/" ? [] : [older, newer] }));
+  api.post.mockResolvedValue({ data: { ...newer, status: "approved", reviewed_at: "2026-01-03T10:00:00Z" } });
+
+  await act(async () => root.render(<ReservationRequests />));
+  expect([...host.querySelectorAll(".request-card h2")].map((node) => node.textContent)).toEqual(["Lot, Lot 12", "Lot, Lot 11"]);
+
+  await act(async () => host.querySelector(".request-accept-button").click());
+
+  expect(api.post).toHaveBeenCalledWith("reservation-requests/12/approve/");
+  expect([...host.querySelectorAll(".request-card h2")].map((node) => node.textContent)).toEqual(["Lot, Lot 11", "Lot, Lot 12"]);
+  expect([...host.querySelectorAll(".request-group-heading")].map((node) => node.textContent)).toEqual(["Pending Requests", "Reviewed Requests"]);
+});
+
+test("a declined request immediately moves below the remaining pending requests", async () => {
+  const older = { id: 21, status: "pending", created_at: "2026-02-01T10:00:00Z", lot: { lot_number: "21" } };
+  const newer = { id: 22, status: "pending", created_at: "2026-02-02T10:00:00Z", lot: { lot_number: "22" } };
+  api.get.mockImplementation((url) => Promise.resolve({ data: url === "reservation-agents/" ? [] : [older, newer] }));
+  api.post.mockResolvedValue({ data: { ...newer, status: "declined", reviewed_at: "2026-02-03T10:00:00Z" } });
+
+  await act(async () => root.render(<ReservationRequests />));
+  await act(async () => host.querySelector(".request-decline-button").click());
+  const confirmButton = [...host.querySelectorAll("button")].find((button) => button.textContent === "Decline Request");
+  await act(async () => confirmButton.click());
+
+  expect(api.post).toHaveBeenCalledWith("reservation-requests/22/decline/");
+  expect([...host.querySelectorAll(".request-card h2")].map((node) => node.textContent)).toEqual(["Lot, Lot 21", "Lot, Lot 22"]);
 });
 
 

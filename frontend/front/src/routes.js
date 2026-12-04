@@ -8,7 +8,6 @@ export const dashboardRoutes = {
 
 export const clientRoutes = {
   lot: "/client/lot",
-  favorites: "/client/favorites",
   reservations: "/client/reservations",
   profile: "/client/profile",
 };
