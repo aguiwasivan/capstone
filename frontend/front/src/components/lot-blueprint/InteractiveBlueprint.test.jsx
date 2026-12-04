@@ -1,6 +1,6 @@
 ﻿import { act } from "react";
 import { createRoot } from "react-dom/client";
-import InteractiveBlueprint from "./InteractiveBlueprint";
+import InteractiveBlueprint, { buildNumericRanges, lotMatchesFilters } from "./InteractiveBlueprint";
 import { AuthContext } from "../../context/AuthContext";
 import * as api from "../../services/blueprintApi";
 
@@ -10,7 +10,18 @@ jest.mock("./BlueprintViewer", () => ({ children }) => <div>{children}</div>);
 
 let host, root;
 const points = [[0.1, 0.1], [0.2, 0.1], [0.2, 0.2]];
-const records = [1, 2].map((id) => ({ id: String(id), lot_number: String(id), block_number: "A", status: "available", coordinates: points, description: "", category: "Inner" }));
+const records = [1, 2].map((id) => ({
+  id: String(id),
+  lot_number: String(id),
+  block_number: "A",
+  status: "available",
+  location_zone: id === 1 ? "front" : "rear",
+  area_sqm: id === 1 ? 60 : 140,
+  price: id === 1 ? 120000 : 450000,
+  coordinates: points,
+  description: "",
+  category: "Inner",
+}));
 const click = async (text) => act(async () => [...host.querySelectorAll("button")].find((button) => button.textContent === text).click());
 const status = async (value) => act(async () => {
   const select = host.querySelector(".editor-form select");
@@ -29,6 +40,33 @@ beforeEach(async () => {
   await act(async () => root.render(<AuthContext.Provider value={{ user: { role: "admin" } }}><InteractiveBlueprint /></AuthContext.Provider>));
 });
 afterEach(async () => { await act(async () => root.unmount()); host.remove(); delete global.IS_REACT_ACT_ENVIRONMENT; });
+
+test('location zones combine with block, lot and status filters', () => {
+  const lot = { block_number: 'B', lot_number: '12', status: 'reserved', location_zone: 'central', area_sqm: 95, price: 250000 };
+  const base = { block: '', lot: '', status: 'all', locationZone: 'all', areaRange: 'all', priceRange: 'all' };
+  expect(lotMatchesFilters(lot, base)).toBe(true);
+  expect(lotMatchesFilters(lot, { ...base, block: 'b', lot: '12', status: 'reserved', locationZone: 'central' })).toBe(true);
+  for (const locationZone of ['front', 'rear', 'unassigned']) {
+    expect(lotMatchesFilters(lot, { ...base, locationZone })).toBe(false);
+  }
+  expect(lotMatchesFilters({ ...lot, location_zone: undefined }, { ...base, locationZone: 'unassigned' })).toBe(true);
+  expect(lotMatchesFilters(lot, { ...base, block: 'x' })).toBe(false);
+  expect(lotMatchesFilters(lot, { ...base, lot: '99' })).toBe(false);
+  expect(lotMatchesFilters(lot, { ...base, status: 'sold' })).toBe(false);
+  expect(lotMatchesFilters(lot, { ...base, areaRange: '90:100', priceRange: '200000:300000' })).toBe(true);
+  expect(lotMatchesFilters(lot, { ...base, areaRange: '50:70' })).toBe(false);
+  expect(lotMatchesFilters(lot, { ...base, priceRange: '300001:500000' })).toBe(false);
+  expect(lotMatchesFilters({ ...lot, area_sqm: null }, { ...base, areaRange: '90:100' })).toBe(false);
+});
+
+test('numeric ranges are derived from subdivision values and are non-overlapping', () => {
+  expect(buildNumericRanges([null, '', 60, 80, 80, 100, 140, 200])).toEqual([
+    { id: '60:60', min: 60, max: 60 },
+    { id: '80:80', min: 80, max: 80 },
+    { id: '100:100', min: 100, max: 100 },
+    { id: '140:200', min: 140, max: 200 },
+  ]);
+});
 
 test("successful blueprint and polygon requests finish loading", () => {
   expect(api.listBlueprints).toHaveBeenCalled();
@@ -114,14 +152,39 @@ test('header separates blueprint selection from action controls', () => {
   expect(header.querySelector('.blueprint-action-toolbar .remove-blueprint-button')).not.toBeNull();
 });
 
-test('lot filters provide block, lot and status with reset', async () => {
+test('lot filters combine status, zone, area and price with reset', async () => {
   const filters = host.querySelector('.lot-filter-bar');
-  expect([...filters.querySelectorAll('label span')].map((label) => label.textContent)).toEqual(['Block', 'Lot', 'Status']);
+  expect([...filters.querySelectorAll('label > span:first-child')].map((label) => label.textContent)).toEqual([
+    'Block', 'Lot', 'Status', 'Location Zone', 'Lot Area Range (sqm)', 'Price Range (PHP)',
+  ]);
   expect(filters.querySelector('input[placeholder="Search phase"]')).toBeNull();
-  expect(filters.querySelector('button').textContent.trim()).toBe('Reset');
-  const status = filters.querySelector('select');
+  expect(filters.querySelector('.lot-filter-header h2').textContent.trim()).toBe('Filter Lots');
+  expect(filters.querySelector('button').textContent.trim()).toBe('Reset Filters');
+  const [status, zone, area, price] = filters.querySelectorAll('select');
+  expect([...area.options].map((option) => option.textContent)).toEqual(['All Areas', '60 sqm', '140 sqm']);
+  expect([...price.options].map((option) => option.textContent)).toEqual(['All Prices', '₱120,000', '₱450,000']);
   await act(async () => { status.value = 'sold'; status.dispatchEvent(new Event('change', { bubbles: true })); });
   expect(status.value).toBe('sold');
+  await act(async () => { zone.value = 'front'; zone.dispatchEvent(new Event('change', { bubbles: true })); });
+  expect(zone.value).toBe('front');
+  await act(async () => { area.value = '60:60'; area.dispatchEvent(new Event('change', { bubbles: true })); });
+  await act(async () => { price.value = '120000:120000'; price.dispatchEvent(new Event('change', { bubbles: true })); });
+  expect(host.textContent).toContain('No lots match the selected filters.');
   await act(async () => filters.querySelector('button').click());
   expect(status.value).toBe('all');
+  expect(zone.value).toBe('all');
+  expect(area.value).toBe('all');
+  expect(price.value).toBe('all');
+  expect(host.textContent).not.toContain('No lots match the selected filters.');
+});
+
+test('zone filter applies in correction mode without removing hidden lots from the draft', async () => {
+  const filters = host.querySelector('.lot-filter-bar');
+  const zone = filters.querySelectorAll('select')[1];
+  await act(async () => { zone.value = 'front'; zone.dispatchEvent(new Event('change', { bubbles: true })); });
+  await click('Correction Mode');
+  expect(host.querySelectorAll('.editor-lot-row')).toHaveLength(1);
+  expect(host.querySelector('.editor-lot-row').textContent).toContain('BA L1');
+  expect(host.querySelectorAll('.blueprint-draw-layer .lot-polygon')).toHaveLength(2);
+  expect(host.querySelectorAll('.blueprint-draw-layer .lot-filtered-out')).toHaveLength(1);
 });

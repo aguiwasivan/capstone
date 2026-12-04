@@ -41,6 +41,7 @@ export default function BlueprintEditor({
   initialLot,
   correctionRef,
   onDirtyChange,
+  visibleLotIds,
 }) {
   const [points, setPoints] = useState([]);
   const [draft, setDraft] = useState(emptyDraft);
@@ -53,6 +54,7 @@ export default function BlueprintEditor({
   const suppressClick = useRef(false);
   const width = blueprint?.width || 1000;
   const height = blueprint?.height || 650;
+  const visibleLots = visibleLotIds ? lots.filter((lot) => visibleLotIds.has(lot.id)) : lots;
 
   const editingLot = useMemo(
     () => lots.find((lot) => lot.id === editingId),
@@ -251,21 +253,23 @@ export default function BlueprintEditor({
             {lots.map((lot) => {
               const statusClass = lotStatusClass(lot.status);
               const isSelected = selectedLot?.id === lot.id || editingId === lot.id;
+              const isVisible = !visibleLotIds || visibleLotIds.has(lot.id);
 
               return (
                 <polygon
                   key={lot.id}
-                  className={`lot-polygon ${statusClass} ${isSelected ? "selected" : ""}`}
+                  className={`lot-polygon ${statusClass} ${isSelected ? "selected" : ""} ${isVisible ? "" : "lot-filtered-out"}`}
                   points={polygonPoints(lot.coordinates)}
                   role="button"
-                  tabIndex="0"
+                  tabIndex={isVisible ? 0 : -1}
+                  aria-hidden={!isVisible}
                   onClick={(event) => {
                     event.stopPropagation();
-                    if (tool !== "select" || suppressClick.current) return;
+                    if (!isVisible || tool !== "select" || suppressClick.current) return;
                     startEdit(lot);
                   }}
                   onKeyDown={(event) => {
-                    if (tool === "select" && (event.key === "Enter" || event.key === " ")) {
+                    if (isVisible && tool === "select" && (event.key === "Enter" || event.key === " ")) {
                       event.preventDefault();
                       startEdit(lot);
                     }
@@ -365,7 +369,7 @@ export default function BlueprintEditor({
 
           <div className="editor-lot-list">
             <strong>Existing Polygons</strong>
-            {lots.map((lot) => (
+            {visibleLots.map((lot) => (
               <div key={lot.id} className="editor-lot-row">
                 <button type="button" onClick={() => startEdit(lot)}>
                   B{lot.block_number} L{lot.lot_number}
@@ -387,6 +391,7 @@ export default function BlueprintEditor({
                 </button>
               </div>
             ))}
+            {!visibleLots.length && <p className="lot-panel-muted">No lots match the selected filters.</p>}
           </div>
         </aside>
       </div>

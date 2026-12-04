@@ -143,6 +143,17 @@ class SalesPredictionAnalyticsTests(APITestCase):
         self.assertIsNotNone(comparison['line_chart'][-1]['random_forest'])
         self.assertGreater(Decimal(data['forecast'][0]['predicted_agent_commission']), 0)
 
+    def test_demonstration_sales_are_identified_without_changing_actual_values(self):
+        sale = SaleTransaction.objects.get(agent=self.agent, sale_date__month=1)
+        sale.notes = 'CITYFAVOR_DUMMY_SALE_V1:{"test": true}'
+        sale.save(update_fields=['notes'])
+
+        data = self.client.get('/api/sales-predictions/').data
+
+        self.assertEqual(data['history'][0]['total_contract_price'], '100000.00')
+        self.assertEqual(data['history'][0]['demonstration_sales'], 1)
+        self.assertEqual(data['history'][0]['data_source'], 'demonstration')
+
     def test_missing_database_month_is_zero_filled(self):
         SaleTransaction.objects.filter(agent=self.agent, sale_date__month=4).delete()
         data = self.client.get('/api/sales-predictions/').data

@@ -9,6 +9,8 @@ export function ForecastTooltip({ active, payload }) {
   return <div className="sales-forecast-tooltip">
     <strong>{monthLabel(row.period)}</strong>
     {row.actual !== null && <p><span>Actual sales</span><b>{peso(row.actual)}</b></p>}
+    {row.actual !== null && row.data_source === "demonstration" && <p><span>Source</span><b>Demonstration data</b></p>}
+    {row.actual !== null && row.data_source === "mixed" && <p><span>Source</span><b>Actual + demonstration data</b></p>}
     {row.random_forest !== null && <p><span>Random Forest forecast</span><b>{peso(row.random_forest)}</b></p>}
     {row.actual === null && row.random_forest === null && <p>No recorded value</p>}
   </div>;
@@ -21,7 +23,13 @@ function ForecastDot({ cx, cy, payload }) {
 }
 function SalesModelComparison({ predictions }) {
   const comparison = predictions?.model_comparison || {};
-  const rows = useMemo(() => forecastRows(comparison.line_chart), [comparison.line_chart]);
+  const rows = useMemo(() => {
+    const sourceByPeriod = new Map((predictions?.history || []).map((row) => [row.period, row.data_source]));
+    return forecastRows(comparison.line_chart).map((row) => ({
+      ...row,
+      data_source: sourceByPeriod.get(row.period) || null,
+    }));
+  }, [comparison.line_chart, predictions?.history]);
   const { latest, predicted, difference } = forecastSummary(rows, comparison);
   const metrics = comparison.metrics?.[comparison.selected_model] || {};
   const limitation = comparison.data_limitation_message || predictions?.data_limitation_message;
@@ -60,8 +68,8 @@ function SalesModelComparison({ predictions }) {
           </div>}
         <p className="sales-forecast-data-note">{zeroMonths > 0 ? `${zeroMonths} completed month${zeroMonths === 1 ? " has" : "s have"} ₱0 recorded sales in the API, including months without recorded transactions. ` : ""}Missing values appear as gaps. The dashed segment starts at the previous actual month when available; only orange dots are forecasts.</p>
         <details className="sales-forecast-data"><summary>View monthly values</summary><div className="sales-forecast-table-wrap"><table><caption>Values supplied by the sales forecast API</caption>
-          <thead><tr><th scope="col">Month</th><th scope="col">Actual sales</th><th scope="col">Forecast</th></tr></thead>
-          <tbody>{rows.map((row) => <tr key={row.period}><th scope="row">{monthLabel(row.period)}</th><td>{peso(row.actual)}</td><td>{peso(row.random_forest)}</td></tr>)}</tbody>
+          <thead><tr><th scope="col">Month</th><th scope="col">Actual sales</th><th scope="col">Data source</th><th scope="col">Forecast</th></tr></thead>
+          <tbody>{rows.map((row) => <tr key={row.period}><th scope="row">{monthLabel(row.period)}</th><td>{peso(row.actual)}</td><td>{row.actual === null ? "Not applicable" : row.data_source === "demonstration" ? "Demonstration" : row.data_source === "mixed" ? "Actual + demonstration" : "Actual"}</td><td>{peso(row.random_forest)}</td></tr>)}</tbody>
         </table></div></details>
       </div>
       <section className="sales-forecast-summary" aria-label="Sales forecast summary">

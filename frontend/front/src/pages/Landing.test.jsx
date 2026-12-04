@@ -44,29 +44,29 @@ afterEach(async () => {
 });
 
 async function click(element) { await act(async () => element.click()); }
-async function change(element, value) {
-  const prototype = element.tagName === "SELECT" ? HTMLSelectElement.prototype : HTMLInputElement.prototype;
-  Object.getOwnPropertyDescriptor(prototype, "value").set.call(element, value);
-  await act(async () => element.dispatchEvent(new Event("change", { bubbles: true })));
-}
 async function submit(form) {
   await act(async () => form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
 }
 
-test("search filters the examples, handles no matches, and resets without a backend request", async () => {
-  expect(host.querySelectorAll(".cf-property-card")).toHaveLength(3);
-  const form = host.querySelector(".cf-search-panel");
-  await change(form.elements.location, "  Makati  ");
-  await submit(form);
-  expect(host.querySelectorAll(".cf-property-card")).toHaveLength(1);
-  expect(host.querySelector(".cf-property-card h3").textContent).toBe("Luxury Condo");
-  expect(scroll).toHaveBeenCalledWith({ behavior: "smooth", block: "start" });
-  await change(form.elements.propertyType, "House");
-  await submit(form);
-  expect(host.querySelectorAll(".cf-property-card")).toHaveLength(0);
-  expect(host.querySelector(".cf-empty")).not.toBeNull();
-  await click(host.querySelector(".cf-reset"));
-  expect(host.querySelectorAll(".cf-property-card")).toHaveLength(3);
+test("featured properties show the three local house models and link to the portal", () => {
+  const cards = [...host.querySelectorAll(".cf-property-card")];
+  expect(cards.map(card => card.querySelector("h3").textContent)).toEqual(["Tristen", "Bernice", "Sophia"]);
+  expect(cards.map(card => card.querySelector(".cf-property-type").textContent)).toEqual(["Single-storey House", "Two-storey House", "Single-storey House"]);
+  expect(cards.map(card => card.querySelector(".cf-property-location").textContent)).toEqual([
+    "Lucena City, Quezon, Philippines",
+    "Tayabas City, Quezon, Philippines",
+    "Sariaya, Quezon, Philippines",
+  ]);
+  expect(cards.map(card => card.querySelector("img").getAttribute("src"))).toEqual([
+    "/images/tristen.jpg",
+    "/images/bernicejpg.jpg",
+    "/images/sophia.jpg",
+  ]);
+  cards.forEach(card => expect(card.textContent).toContain("Contact us for pricing"));
+  expect(host.querySelector(".cf-listing-toolbar .cf-sample-label").textContent).toBe("House Models");
+  expect(host.querySelector(".cf-listing-note").textContent).toContain("current model pricing and availability");
+  expect(host.querySelector('a[href="/login"].cf-inline-link').textContent).toContain("Explore with CityFavor");
+  expect(host.querySelector(".cf-search-panel")).toBeNull();
 });
 
 test("mobile menu supports Escape and restores focus; Get Started links keep the login route", async () => {
@@ -81,13 +81,14 @@ test("mobile menu supports Escape and restores focus; Get Started links keep the
   links.forEach(link => expect(link.getAttribute("href")).toBe("/login"));
 });
 
-test("details open the selected example with its preserved price and close cleanly", async () => {
+test("details open the selected house model with local imagery and close cleanly", async () => {
   await click(host.querySelectorAll(".cf-details-button")[1]);
   const modal = host.querySelector("dialog");
   expect(modal.open).toBe(true);
-  expect(modal.querySelector("h2").textContent).toBe("Luxury Condo");
-  expect(modal.textContent).toContain("₱5,200,000");
-  expect(modal.textContent).toContain("not a live listing");
+  expect(modal.querySelector("h2").textContent).toBe("Bernice");
+  expect(modal.querySelector("img").getAttribute("src")).toBe("/images/bernicejpg.jpg");
+  expect(modal.textContent).toContain("Tayabas City, Quezon, Philippines");
+  expect(modal.textContent).toContain("Contact us for pricing");
   await click(host.querySelector(".cf-dialog-close"));
   expect(modal.open).toBe(false);
 });
@@ -106,8 +107,21 @@ test("contact requires valid input and does not claim an unconnected enquiry was
   expect(form.elements.message.value).toContain("learn about properties");
 });
 
-test("search respects reduced motion", async () => {
-  window.matchMedia.mockReturnValue({ matches: true });
-  await submit(host.querySelector(".cf-search-panel"));
-  expect(scroll).toHaveBeenCalledWith({ behavior: "auto", block: "start" });
+test("reduced motion does not arm reveal animations", async () => {
+  const observers = [];
+  const OriginalObserver = window.IntersectionObserver;
+  window.IntersectionObserver = class {
+    constructor() { this.observe = jest.fn(); this.unobserve = jest.fn(); this.disconnect = jest.fn(); observers.push(this); }
+  };
+  try {
+    window.matchMedia.mockReturnValue({ matches: true });
+    await act(async () => { root.unmount(); root = createRoot(host); root.render(<Landing />); });
+    expect(observers).toHaveLength(2);
+    expect(observers[0].observe).toHaveBeenCalled();
+    expect(observers[1].observe).not.toHaveBeenCalled();
+    expect(host.querySelector(".cf-reveal-ready")).toBeNull();
+  } finally {
+    if (OriginalObserver) window.IntersectionObserver = OriginalObserver;
+    else delete window.IntersectionObserver;
+  }
 });

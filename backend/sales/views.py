@@ -5,7 +5,7 @@ from functools import lru_cache
 from threading import RLock
 
 from django.db import transaction
-from django.db.models import Count, Sum
+from django.db.models import Count, Q, Sum
 from django.db.models.functions import TruncMonth
 from django.utils import timezone
 from rest_framework import status
@@ -13,8 +13,8 @@ from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from accounts.models import BlueprintLot, ReservationRequest, SaleTransaction
-from .serializers import SaleTransactionSerializer
+from accounts.models import BlueprintLot, SaleTransaction
+from .serializers import DEMONSTRATION_SALE_MARKER, SaleTransactionSerializer
 
 try:
     from sklearn.ensemble import RandomForestRegressor
@@ -251,22 +251,6 @@ def average_growth(values):
     return sum(differences, Decimal('0')) / Decimal(len(differences))
 
 
-def fallback_growth_from_transactions(sales, value_field):
-    values = list(sales.values_list(value_field, flat=True).order_by('sale_date', 'created_at', 'id'))
-
-    if len(values) < 2:
-        return Decimal('0')
-
-    growth = average_growth(values)
-    if growth != 0:
-        return growth
-
-    smallest = min(values)
-    largest = max(values)
-    if largest == smallest:
-        return largest * Decimal('0.03')
-
-    return (largest - smallest) / Decimal(max(len(values) - 1, 1))
 
 
 def decimal_to_string(value):
@@ -442,11 +426,6 @@ def walk_forward_validation(values, predict_fn):
     return forecast_metrics(actual_values, predicted_values)
 
 
-def metric_rmse_value(metrics):
-    rmse = metrics.get('rmse')
-    if rmse is None:
-        return None
-    return Decimal(str(rmse))
 
 
 def model_metric_payload(metrics):
@@ -469,6 +448,7 @@ def build_model_comparison_response(sales):
             agent_commission=Sum('agent_commission'),
             manager_commission=Sum('manager_commission'),
             broker_commission=Sum('broker_commission'),
+            demonstration_sales=Count('id', filter=Q(notes__startswith=DEMONSTRATION_SALE_MARKER)),
         )
         .order_by('month')
     )
@@ -483,6 +463,7 @@ def build_model_comparison_response(sales):
             'agent_commission': decimal_to_string(item['agent_commission'] or Decimal('0')),
             'manager_commission': decimal_to_string(item['manager_commission'] or Decimal('0')),
             'broker_commission': decimal_to_string(item['broker_commission'] or Decimal('0')),
+            'demonstration_sales': item['demonstration_sales'],
         })
 
     # SQL aggregation omits zero-sales months; retain calendar spacing for lag features.
@@ -496,9 +477,17 @@ def build_model_comparison_response(sales):
                 'period': period, 'total_sales': 0, 'total_contract_price': '0.00',
                 'agent_commission': '0.00', 'manager_commission': '0.00',
                 'broker_commission': '0.00',
+                'demonstration_sales': 0,
             }))
             period = next_period_label(period, 'monthly', 1)
 
+    for row in history:
+        demo_count = row.get('demonstration_sales', 0)
+        row['data_source'] = (
+            'demonstration' if demo_count and demo_count == row['total_sales']
+            else 'mixed' if demo_count
+            else 'actual'
+        )
     display_history = history
     current_period = timezone.localdate().strftime('%Y-%m')
     history = [row for row in history if row['period'] < current_period]
@@ -506,7 +495,9 @@ def build_model_comparison_response(sales):
         period = next_period_label(history[-1]['period'], 'monthly', 1)
         while period < current_period:
             history.append({'period': period, 'total_sales': 0, 'total_contract_price': '0.00',
-                            'agent_commission': '0.00', 'manager_commission': '0.00', 'broker_commission': '0.00'})
+                            'agent_commission': '0.00', 'manager_commission': '0.00',
+                            'broker_commission': '0.00', 'demonstration_sales': 0,
+                            'data_source': 'actual'})
             period = next_period_label(period, 'monthly', 1)
     values = [Decimal(item['total_contract_price']) for item in history]
     month_count = len(values)

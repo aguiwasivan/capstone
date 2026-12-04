@@ -1,6 +1,5 @@
 import useAnalyticsRefresh from "../../hooks/useAnalyticsRefresh";
 import { useEffect, useMemo, useState } from "react";
-import api from "../../api";
 import { hasScore, formatDemandScore, locationComparison } from "./lotDemandUtils";
 import "../../components/RoleDashboard.css";
 import "./LotDemandPrediction.css";
@@ -17,26 +16,9 @@ export default function LotDemandPrediction({ embedded = false }) {
   const [subdivisionId, setSubdivisionId] = useState("");
   const [subdivisionsLoading, setSubdivisionsLoading] = useState(true);
   const [subdivisionsError, setSubdivisionsError] = useState("");
-  const [training, setTraining] = useState(false);
-  const [trainingMessage, setTrainingMessage] = useState("");
-  const [modelVersion, setModelVersion] = useState(0);
   const [retryVersion, setRetryVersion] = useState(0);
 
-  const get = useAnalyticsGet(`${refreshVersion}:${modelVersion}:${retryVersion}`);
-
-  const updateModel = async () => {
-    setTraining(true);
-    setTrainingMessage("");
-    try {
-      const response = await api.post("analytics/lot-demand/train/");
-      setTrainingMessage(response.data.message);
-      setModelVersion((version) => version + 1);
-    } catch (error) {
-      setTrainingMessage(error.response?.data?.detail || "Unable to update the prediction model.");
-    } finally {
-      setTraining(false);
-    }
-  };
+  const get = useAnalyticsGet(`${refreshVersion}:${retryVersion}`);
 
   useEffect(() => {
     let active = true;
@@ -123,22 +105,6 @@ export default function LotDemandPrediction({ embedded = false }) {
 
       {!isLoading && !error && data && String(data.subdivision_id) === subdivisionId && (
         <div className="analytics-section-content">
-          <section className="role-panel lot-demand-mode-panel">
-            <div>
-              <strong>{data.model_available ? "30-Day Zone Demand Prediction" : "Preliminary Zone Demand Estimate"}</strong>
-              <p>{data.model_available
-                ? "Zone forecasts are estimates, not verified buyer demand. They combine predictions for currently available lots. Expected lots means lots receiving at least one request within 30 days, not the total number of requests."
-                : "Zone scores average the current demand scores of available lots. They are rankings out of 100, not probabilities or forecasts of reservation counts."}</p>
-              {!data.model_available && <>
-                <p className="lot-demand-insight" aria-live="polite">{estimate.message}</p>
-                <p>Based on current lot prices, areas, and recent recorded reservation and sales activity, grouped by location. This preliminary estimate is not yet validated against future outcomes.</p>
-                <details><summary>30-day model readiness</summary><p>{data.training_status?.message} {data.training_status?.valid_observations || 0} mature observations; {data.training_status?.pending_observations || 0} awaiting outcomes.</p></details>
-              </>}
-              <button type="button" disabled={training} onClick={updateModel}>{training ? "Updating model..." : "Update prediction model"}</button>
-              {trainingMessage && <p role="status">{trainingMessage}</p>}
-            </div>
-          </section>
-
           <div className="role-stat-grid">
             <section className="role-stat-card lot-demand-top-zone">
               <p>Highest Demand Zone</p><strong>{comparison.top}</strong>
