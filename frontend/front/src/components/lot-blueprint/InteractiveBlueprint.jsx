@@ -28,7 +28,49 @@ const emptyFilters = {
   block: "",
   lot: "",
   status: "all",
+  locationZone: "all",
+  areaRange: "all",
+  priceRange: "all",
 };
+
+export function buildNumericRanges(values, maximumRangeCount = 4) {
+  const uniqueValues = [...new Set(values
+    .filter((value) => value !== null && value !== undefined && value !== "")
+    .map(Number)
+    .filter(Number.isFinite))]
+    .sort((left, right) => left - right);
+
+  if (!uniqueValues.length || maximumRangeCount < 1) return [];
+  const rangeCount = Math.min(maximumRangeCount, uniqueValues.length);
+
+  return Array.from({ length: rangeCount }, (_, index) => {
+    const startIndex = Math.floor((index * uniqueValues.length) / rangeCount);
+    const endIndex = Math.floor(((index + 1) * uniqueValues.length) / rangeCount) - 1;
+    const min = uniqueValues[startIndex];
+    const max = uniqueValues[endIndex];
+    return { id: `${min}:${max}`, min, max };
+  });
+}
+
+function valueMatchesRange(value, rangeId) {
+  if (!rangeId || rangeId === "all") return true;
+  if (value === null || value === undefined || value === "") return false;
+  const numericValue = Number(value);
+  const [min, max] = rangeId.split(":").map(Number);
+  return Number.isFinite(numericValue) && Number.isFinite(min) && Number.isFinite(max)
+    && numericValue >= min && numericValue <= max;
+}
+
+export function lotMatchesFilters(lot, filters) {
+  const blockMatch = String(lot.block_number || "").toLowerCase().includes(filters.block.trim().toLowerCase());
+  const lotMatch = String(lot.lot_number || "").toLowerCase().includes(filters.lot.trim().toLowerCase());
+  const statusMatch = filters.status === "all" || lot.status === filters.status;
+  const locationZone = lot.location_zone || "unassigned";
+  const zoneMatch = filters.locationZone === "all" || locationZone === filters.locationZone;
+  const areaMatch = valueMatchesRange(lot.area_sqm, filters.areaRange);
+  const priceMatch = valueMatchesRange(lot.price, filters.priceRange);
+  return blockMatch && lotMatch && statusMatch && zoneMatch && areaMatch && priceMatch;
+}
 
 function percentage(value, total) {
   if (!total) return 0;
@@ -88,6 +130,9 @@ export default function InteractiveBlueprint({ mode = "auto" }) {
     () => (selectedBlueprint?.id ? lotsByBlueprint[selectedBlueprint.id] || [] : []),
     [lotsByBlueprint, selectedBlueprint?.id]
   );
+
+  const areaRanges = useMemo(() => buildNumericRanges(lots.map((lot) => lot.area_sqm)), [lots]);
+  const priceRanges = useMemo(() => buildNumericRanges(lots.map((lot) => lot.price)), [lots]);
 
   const selectedLot = lots.find((lot) => lot.id === selectedLotRef?.id) || null;
   const stagedDirty = baseline.current !== null && JSON.stringify(lots) !== JSON.stringify(baseline.current);
@@ -158,15 +203,16 @@ export default function InteractiveBlueprint({ mode = "auto" }) {
     if (selectedBlueprint?.id) sessionStorage.setItem("selectedBlueprintId", String(selectedBlueprint.id));
   }, [selectedBlueprint?.id]);
 
-  const filteredLots = useMemo(() => {
-    return lots.filter((lot) => {
-      const blockMatch = String(lot.block_number || "").toLowerCase().includes(filters.block.trim().toLowerCase());
-      const lotMatch = String(lot.lot_number || "").toLowerCase().includes(filters.lot.trim().toLowerCase());
-      const statusMatch = filters.status === "all" || lot.status === filters.status;
+  useEffect(() => {
+    setFilters(emptyFilters);
+  }, [selectedBlueprint?.id]);
 
-      return blockMatch && lotMatch && statusMatch;
-    });
+  const filteredLots = useMemo(() => {
+    return lots.filter((lot) => lotMatchesFilters(lot, filters));
   }, [filters, lots]);
+  const filteredLotIds = useMemo(() => new Set(filteredLots.map((lot) => lot.id)), [filteredLots]);
+  const filtersActive = filters.block.trim() || filters.lot.trim() || filters.status !== "all"
+    || filters.locationZone !== "all" || filters.areaRange !== "all" || filters.priceRange !== "all";
 
   const dashboardStats = useMemo(() => {
     const totalLots = lots.filter((lot) => lot.status !== "open_space").length;
@@ -494,7 +540,17 @@ export default function InteractiveBlueprint({ mode = "auto" }) {
         </div>
       </section>
 
-      <LotFilterBar filters={filters} onChange={setFilters} onReset={() => setFilters(emptyFilters)} />
+      <LotFilterBar
+        filters={filters}
+        areaRanges={areaRanges}
+        priceRanges={priceRanges}
+        onChange={setFilters}
+        onReset={() => setFilters(emptyFilters)}
+      />
+
+      {selectedBlueprint && !lotsLoading && filtersActive && filteredLots.length === 0 && (
+        <p className="blueprint-filter-empty" role="status">No lots match the selected filters.</p>
+      )}
 
       {message && <p className="blueprint-message" role={uploadError ? "alert" : "status"}>{message}</p>}
       {isLoading && <p className="blueprint-message">Loading blueprints...</p>}
@@ -548,6 +604,7 @@ export default function InteractiveBlueprint({ mode = "auto" }) {
           onViewportChange={(viewport) => { viewports.current[selectedBlueprint.id] = viewport; }}
           blueprint={selectedBlueprint}
           lots={lots}
+          visibleLotIds={filteredLotIds}
           selectedLot={selectedLot}
           onSelectLot={selectLot}
           onSaveLot={saveLot}

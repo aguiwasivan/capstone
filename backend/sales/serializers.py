@@ -5,6 +5,8 @@ from rest_framework import serializers
 
 from accounts.models import ReservationRequest, SaleTransaction
 
+DEMONSTRATION_SALE_MARKER = 'CITYFAVOR_DUMMY_SALE_V1:'
+
 
 def calculate_commission(total_contract_price, percentage):
     if percentage in [None, '']:
@@ -18,6 +20,7 @@ def calculate_commission(total_contract_price, percentage):
 
 
 class SaleTransactionSerializer(serializers.ModelSerializer):
+    is_demonstration_data = serializers.SerializerMethodField()
     agent_name = serializers.SerializerMethodField()
     manager_name = serializers.SerializerMethodField()
     broker_name = serializers.SerializerMethodField()
@@ -88,6 +91,7 @@ class SaleTransactionSerializer(serializers.ModelSerializer):
             'broker_commission',
             'broker_commission_percent',
             'notes',
+            'is_demonstration_data',
             'created_by',
             'created_at',
         ]
@@ -136,6 +140,9 @@ class SaleTransactionSerializer(serializers.ModelSerializer):
 
     def get_remaining_balance(self, sale):
         return None
+
+    def get_is_demonstration_data(self, sale):
+        return bool(sale.notes and sale.notes.startswith(DEMONSTRATION_SALE_MARKER))
 
     def validate_agent(self, value):
         if value and value.role != 'agent':

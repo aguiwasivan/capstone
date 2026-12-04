@@ -34,7 +34,7 @@ test("shows three zone rows and switches subdivision without retaining stale res
     expect(host.textContent).toContain("Central Zone");
     expect(host.textContent).toContain("Rear Zone");
     expect(host.textContent).toContain("75.0 / 100");
-    expect(host.textContent).toContain("Preliminary Zone Demand Estimate");
+    expect(host.textContent).not.toContain("Preliminary Zone Demand Estimate");
     expect(host.textContent).toContain("Rank 1: Front Zone");
     expect(host.textContent).toContain("Not available");
     expect(host.textContent).not.toContain("Top High-Demand Available Lots");
@@ -80,7 +80,7 @@ test("empty scores show an empty state and valid zero scores render a chart", as
     await act(async () => root.render(<LotDemandPrediction embedded />));
     expect(host.textContent).toContain("No scored available lots in the assigned zones.");
     expect(host.querySelector('[role="meter"]')).toBeNull();
-    expect(host.textContent).toContain("Update prediction model");
+    expect(host.textContent).not.toContain("Update prediction model");
     score = 0;
     mockRefreshVersion += 1;
     await act(async () => root.render(<LotDemandPrediction embedded />));

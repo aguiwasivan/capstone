@@ -1,6 +1,7 @@
 import "../../components/RoleDashboard.css";
 import "./SalesTransactions.css";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { Check, ChevronDown, Search } from "lucide-react";
 import useAnalyticsRefresh from "../../hooks/useAnalyticsRefresh";
 import { summarizeSales } from "../../utils/salesAnalytics";
 import api from "../../api";
@@ -138,6 +139,66 @@ function formatApiError(errorData) {
     .join("; ") || "Could not save this sales row.";
 }
 
+export function reservationPropertyLabel(reservation) {
+  const lot = reservation?.lot || {};
+  const block = lot.block || lot.block_number || "-";
+  const lotNumber = lot.lot_number || "-";
+  const subdivision = lot.subdivision_name || lot.subdivision || "Subdivision unavailable";
+  return `Block ${block}, Lot ${lotNumber} — ${subdivision}`;
+}
+
+export function reservationSearchText(reservation) {
+  return [
+    reservation?.client_username,
+    reservation?.lot?.block,
+    reservation?.lot?.block_number,
+    reservation?.lot?.lot_number,
+    reservation?.lot?.subdivision_name,
+    reservation?.lot?.subdivision,
+    reservationPropertyLabel(reservation),
+  ].filter(Boolean).join(" ").toLowerCase();
+}
+
+export function filterReservations(reservations, search) {
+  const query = String(search || "").trim().toLowerCase();
+  if (!query) return reservations;
+  return reservations.filter((reservation) => reservationSearchText(reservation).includes(query));
+}
+
+export function eligibleReservations(reservations, sales) {
+  const convertedReservationIds = new Set(
+    (sales || []).map((sale) => sale.reservation).filter(Boolean).map(String)
+  );
+  return (reservations || []).filter(
+    (reservation) => reservation.status === "approved"
+      && !convertedReservationIds.has(String(reservation.id))
+  );
+}
+
+export function reservationFormPatch(reservation, current) {
+  if (!reservation) {
+    return {
+      ...current,
+      reservation: "",
+      client: "",
+      lot: "",
+      project: "",
+      total_contract_price: "",
+    };
+  }
+
+  const lotPrice = Number(reservation.lot?.price);
+  return {
+    ...current,
+    reservation: String(reservation.id),
+    agent: reservation.assigned_agent ? String(reservation.assigned_agent) : current.agent,
+    client: reservation.client || "",
+    lot: reservation.lot?.id || "",
+    project: reservation.lot?.subdivision_name || reservation.lot?.subdivision || "",
+    total_contract_price: Number.isFinite(lotPrice) && lotPrice > 0 ? String(reservation.lot.price) : "",
+  };
+}
+
 export default function SalesTransactions({ embedded = false }) {
   const refreshVersion = useAnalyticsRefresh();
   const salesRequest = useRef(0);
@@ -145,6 +206,9 @@ export default function SalesTransactions({ embedded = false }) {
   const [sales, setSales] = useState([]);
   const [staffUsers, setStaffUsers] = useState([]);
   const [reservations, setReservations] = useState([]);
+  const [reservationSearch, setReservationSearch] = useState("");
+  const [reservationDropdownOpen, setReservationDropdownOpen] = useState(false);
+  const reservationPickerRef = useRef(null);
   const [salesError, setSalesError] = useState("");
   const [form, setForm] = useState(emptySale);
   const [toast, setToast] = useState(null);
@@ -216,18 +280,7 @@ export default function SalesTransactions({ embedded = false }) {
       api.get("sales-transactions/"),
     ])
       .then(([reservationRes, salesRes]) => {
-        const convertedReservationIds = new Set(
-          (salesRes.data || [])
-            .map((sale) => sale.reservation)
-            .filter(Boolean)
-            .map(String)
-        );
-
-        setReservations(
-          (reservationRes.data || []).filter(
-            (item) => item.status === "approved" && !convertedReservationIds.has(String(item.id))
-          )
-        );
+        setReservations(eligibleReservations(reservationRes.data, salesRes.data));
       })
       .catch(() => setReservations([]));
   };
@@ -255,6 +308,18 @@ export default function SalesTransactions({ embedded = false }) {
   const handleChange = (event) => {
     setForm({ ...form, [event.target.name]: event.target.value });
   };
+
+  useEffect(() => {
+    if (!reservationDropdownOpen) return undefined;
+    const closeOnOutsideInteraction = (event) => {
+      if (!reservationPickerRef.current?.contains(event.target)) {
+        setReservationDropdownOpen(false);
+        setReservationSearch("");
+      }
+    };
+    document.addEventListener("mousedown", closeOnOutsideInteraction);
+    return () => document.removeEventListener("mousedown", closeOnOutsideInteraction);
+  }, [reservationDropdownOpen]);
 
   const resolveStaffId = (value, role) => {
     const search = String(value || "").trim().toLowerCase();
@@ -389,18 +454,11 @@ export default function SalesTransactions({ embedded = false }) {
     }
   };
 
-  const handleReservationChange = (event) => {
-    const reservationId = event.target.value;
+  const handleReservationChange = (reservationId) => {
     const reservation = reservations.find((item) => String(item.id) === reservationId);
-
-    setForm((current) => ({
-      ...current,
-      reservation: reservationId,
-      agent: reservation?.assigned_agent ? String(reservation.assigned_agent) : current.agent,
-      client: reservation?.client || "",
-      lot: reservation?.lot?.id || "",
-      project: current.project || reservation?.lot?.subdivision_name || "",
-    }));
+    setForm((current) => reservationFormPatch(reservation, current));
+    setReservationSearch("");
+    setReservationDropdownOpen(false);
   };
 
   const submit = async (event) => {
@@ -445,6 +503,7 @@ export default function SalesTransactions({ embedded = false }) {
   const tcp = Number(form.total_contract_price || 0);
   const selectedReservation = reservations.find((item) => String(item.id) === String(form.reservation));
   const selectedReservationLot = selectedReservation?.lot || null;
+  const matchingReservations = filterReservations(reservations, reservationSearch);
   const commissionAmounts = commissionFields.reduce((amounts, field) => {
     amounts[field.amountName] = tcp && form[field.name]
       ? (tcp * Number(form[field.name])) / 100
@@ -565,14 +624,67 @@ export default function SalesTransactions({ embedded = false }) {
 
               <label className="sales-field sales-field-full">
                 <span>Reservation</span>
-                <select name="reservation" value={form.reservation} onChange={handleReservationChange}>
-                  <option value="">No linked reservation</option>
-                  {reservations.map((reservation) => (
-                    <option key={reservation.id} value={reservation.id}>
-                      {reservation.client_username || "Client"} - {reservation.lot?.block || "Block"}, Lot {reservation.lot?.lot_number || "-"}
-                    </option>
-                  ))}
-                </select>
+                <div className="reservation-picker" ref={reservationPickerRef}>
+                  <Search className="reservation-picker-search-icon" size={16} aria-hidden="true" />
+                  <input
+                    type="search"
+                    role="combobox"
+                    aria-label="Search approved reservations"
+                    aria-expanded={reservationDropdownOpen}
+                    aria-controls="eligible-reservation-options"
+                    autoComplete="off"
+                    value={reservationDropdownOpen
+                      ? reservationSearch
+                      : selectedReservation
+                        ? `${selectedReservation.client_username || "Client"} — ${reservationPropertyLabel(selectedReservation)}`
+                        : ""}
+                    onFocus={() => {
+                      setReservationSearch("");
+                      setReservationDropdownOpen(true);
+                    }}
+                    onChange={(event) => {
+                      setReservationSearch(event.target.value);
+                      setReservationDropdownOpen(true);
+                    }}
+                    placeholder="Search username, block, lot, or subdivision"
+                  />
+                  <ChevronDown className="reservation-picker-chevron" size={17} aria-hidden="true" />
+                  {reservationDropdownOpen && (
+                    <div className="reservation-options" id="eligible-reservation-options" role="listbox">
+                      <button
+                        type="button"
+                        role="option"
+                        aria-selected={!form.reservation}
+                        className={`reservation-option reservation-option-manual${!form.reservation ? " selected" : ""}`}
+                        onMouseDown={(event) => event.preventDefault()}
+                        onClick={() => handleReservationChange("")}
+                      >
+                        <span><strong>No linked reservation</strong><small>Manually record a historical sale</small></span>
+                        {!form.reservation && <Check size={16} aria-hidden="true" />}
+                      </button>
+                      {matchingReservations.map((reservation) => (
+                        <button
+                          type="button"
+                          role="option"
+                          aria-selected={String(form.reservation) === String(reservation.id)}
+                          className={`reservation-option${String(form.reservation) === String(reservation.id) ? " selected" : ""}`}
+                          key={reservation.id}
+                          onMouseDown={(event) => event.preventDefault()}
+                          onClick={() => handleReservationChange(String(reservation.id))}
+                        >
+                          <span>
+                            <strong>{reservation.client_username || "Client"}</strong>
+                            <small>{reservationPropertyLabel(reservation)}</small>
+                          </span>
+                          {String(form.reservation) === String(reservation.id) && <Check size={16} aria-hidden="true" />}
+                        </button>
+                      ))}
+                      {!matchingReservations.length && (
+                        <p className="reservation-options-empty">No eligible reservations match your search.</p>
+                      )}
+                    </div>
+                  )}
+                </div>
                 <small>Choose an approved reservation to automatically connect the client and lot.</small>
               </label>
 

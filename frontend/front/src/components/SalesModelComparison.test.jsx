@@ -30,8 +30,7 @@ test("46 monthly labels are thinned at mobile, tablet, and desktop chart widths"
     for (const width of [320, 768, 1200]) {
       mockChartWidth = width;
       await act(async () => root.render(<SalesModelComparison predictions={{ model_comparison: { line_chart: rows } }} />));
-      const ticks = [...host.querySelectorAll(".recharts-xAxis .recharts-cartesian-axis-tick-value")];
-      if (!ticks.length) console.log(host.querySelector('.sales-forecast-chart').innerHTML.slice(0, 6000));
+      const ticks = [...host.querySelectorAll(".recharts-xAxis-tick-labels .recharts-cartesian-axis-tick-value")];
       expect(ticks.length).toBeGreaterThan(1);
       expect(ticks.length).toBeLessThan(46);
       expect(ticks[0].textContent).toBe("Jan 2023");
@@ -72,4 +71,24 @@ test("tooltip identifies the forecast and never labels its historical anchor as 
   const anchor = renderToStaticMarkup(<ForecastTooltip active payload={[{ payload: { period: "2026-01", actual: 0, random_forest: null, forecastLine: 0 } }]} />);
   expect(anchor).toContain("Actual sales");
   expect(anchor).not.toContain("Random Forest forecast");
+});
+
+test("identifies demonstration history without relabeling the forecast", () => {
+  const predictions = {
+    history: [{ period: "2026-01", data_source: "demonstration" }],
+    model_comparison: {
+      line_chart: [
+        { period: "2026-01", actual: "1000", random_forest: null },
+        { period: "2026-02", actual: null, random_forest: "1200" },
+      ],
+    },
+  };
+  const html = renderToStaticMarkup(<SalesModelComparison predictions={predictions} />);
+  expect(html).toContain("Demonstration");
+  expect(html).toContain("Random Forest forecast");
+  const tooltip = renderToStaticMarkup(<ForecastTooltip active payload={[{ payload: {
+    period: "2026-01", actual: 1000, random_forest: null, data_source: "demonstration",
+  } }]} />);
+  expect(tooltip).toContain("Demonstration data");
+  expect(tooltip).not.toContain("Random Forest forecast");
 });

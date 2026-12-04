@@ -72,6 +72,15 @@ class Command(BaseCommand):
         while (year, month) <= (today.year, today.month):
             months.append(date(year, month, 1))
             year, month = (year + 1, 1) if month == 12 else (year, month + 1)
+        # A seasonal baseline plus seeded month-specific noise creates peaks and
+        # slow periods without imposing a monotonic trend.  Contract totals still
+        # come exclusively from the selected lots; no chart values are invented.
+        seasonal = (0.82, 0.94, 1.08, 0.91, 1.17, 0.88,
+                    1.03, 1.22, 0.96, 1.13, 0.86, 1.19)
+        month_weights = {
+            month: seasonal[month.month - 1] * rng.uniform(0.72, 1.28)
+            for month in months
+        }
         # Spread eligible reservations across months, subject to their actual creation/review date.
         counts = Counter()
         used_lots = set()
@@ -86,9 +95,10 @@ class Command(BaseCommand):
                 eligible = [m for m in months if date(m.year, m.month, calendar.monthrange(m.year, m.month)[1]) >= earliest]
                 if not eligible or earliest > today:
                     continue
-                # Year-dependent target weights and seeded variation produce uneven trends.
-                weights = {2024: 0.8, 2025: 1.25, 2026: 1.0}
-                chosen = min(eligible, key=lambda m: (counts[m] + rng.random()) / weights.get(m.year, 1.0))
+                chosen = min(
+                    eligible,
+                    key=lambda m: (counts[m] + rng.uniform(0.15, 0.95)) / month_weights[m],
+                )
                 end = min(today, date(chosen.year, chosen.month, calendar.monthrange(chosen.year, chosen.month)[1]))
                 start = max(earliest, chosen)
                 if end < start:

@@ -14,7 +14,7 @@ from urllib.request import Request, urlopen
 from django.conf import settings
 from django.db import connection
 from django.db import transaction
-from django.db.models import Avg, Count, Exists, OuterRef, Prefetch, Q, Sum, Subquery
+from django.db.models import Count, Exists, OuterRef, Prefetch, Q, Sum, Subquery
 from django.db.models.functions import TruncMonth
 from django.db.utils import ProgrammingError
 from django.utils import timezone
@@ -1170,18 +1170,6 @@ def build_top_performing_agents_analytics(params, viewer=None):
     }
 
 
-def empty_agent_pipeline_response(message, active_count=None):
-    return {
-        'model_available': False,
-        'model_name': None,
-        'message': message,
-        'summary': {
-            'predicted_top_agent': None,
-            'total_active_approved_reservations': active_count,
-            'total_projected_pipeline_value': None,
-        },
-        'agent_pipeline_forecasts': [],
-    }
 
 
 def build_agent_sales_pipeline_forecast(params):
