@@ -18,27 +18,11 @@ function ClientSidebarIcon({ name }) {
     ariaHidden: "true",
   };
   const icons = {
-    Home: (
-      <>
-        <path d="M3 11l9-8 9 8" />
-        <path d="M5 10v11h14V10" />
-        <path d="M9 21v-6h6v6" />
-      </>
-    ),
-    Building: (
-      <>
-        <rect x="4" y="3" width="16" height="18" rx="2" />
-        <path d="M8 7h2M14 7h2M8 11h2M14 11h2M8 15h2M14 15h2" />
-      </>
-    ),
     Map: (
       <>
         <path d="M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3V6z" />
         <path d="M9 3v15M15 6v15" />
       </>
-    ),
-    Heart: (
-      <path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.6l-1-1a5.5 5.5 0 0 0-7.8 7.8l1 1L12 21l7.8-7.6 1-1a5.5 5.5 0 0 0 0-7.8z" />
     ),
     Bell: (
       <>
@@ -129,34 +113,33 @@ export default function ClientLayout() {
       />
 
       <aside className="role-sidebar" aria-label="Client sidebar">
-        <div>
-          <div className="role-sidebar-header">
-            <span className="role-logo-mark"><img src={`${process.env.PUBLIC_URL}/cityfavor-mark.svg`} alt="" /></span>
-            <div>
-              <h2>CityFavor</h2>
-              <p>Client Portal</p>
+        <div className="role-sidebar-body">
+          <div className="role-sidebar-top">
+            <div className="role-sidebar-header">
+              <span className="role-logo-mark"><img src={`${process.env.PUBLIC_URL}/cityfavor-mark.svg`} alt="" /></span>
+              <div>
+                <h2>CityFavor</h2>
+                <p>Client Portal</p>
+              </div>
             </div>
-          </div>
 
-          <div className="role-user-card">
-            <span className="role-user-avatar">{clientName.charAt(0).toUpperCase()}</span>
-            <div>
-              <strong>{clientName}</strong>
-              <small>{user?.email || "Client account"}</small>
+            <div className="role-user-card">
+              <span className="role-user-avatar">{clientName.charAt(0).toUpperCase()}</span>
+              <div>
+                <strong>{clientName}</strong>
+                <small>{user?.email || "Client account"}</small>
+              </div>
             </div>
           </div>
 
           <nav className="role-sidebar-nav" aria-label="Client navigation">
             <div className="role-sidebar-nav-item">
               <span className="role-sidebar-group">Properties</span>
-              <ClientNavLink to="/client/property-listings/sale" label="For Sale" icon="Home" />
-              <ClientNavLink to="/client/property-listings/rent" label="For Rent" icon="Building" />
-              <ClientNavLink to={clientRoutes.lot} label="Lots" icon="Map" />
+              <ClientNavLink to={clientRoutes.lot} label="Lot Visualization" icon="Map" />
             </div>
 
             <div className="role-sidebar-nav-item">
               <span className="role-sidebar-group">My Activity</span>
-              <ClientNavLink to={clientRoutes.favorites} label="Favorites" icon="Heart" />
               <ClientNavLink to={clientRoutes.reservations} label="Notifications" icon="Bell" />
             </div>
 

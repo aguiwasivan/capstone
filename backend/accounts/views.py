@@ -1553,35 +1553,58 @@ class ReservationRequestApproveView(APIView):
         if permission_error:
             return permission_error
 
-        try:
-            reservation_request = ReservationRequest.objects.select_related('lot', 'client').get(pk=pk)
-        except ReservationRequest.DoesNotExist:
-            return Response({'detail': 'Reservation request not found.'}, status=status.HTTP_404_NOT_FOUND)
+        with transaction.atomic():
+            try:
+                reservation_request = ReservationRequest.objects.select_for_update().select_related(
+                    'lot__subdivision', 'client',
+                ).get(pk=pk)
+            except ReservationRequest.DoesNotExist:
+                return Response({'detail': 'Reservation request not found.'}, status=status.HTTP_404_NOT_FOUND)
 
-        if reservation_request.status == 'approved':
-            return Response(ReservationRequestSerializer(reservation_request).data)
+            if reservation_request.status == 'approved':
+                return Response(ReservationRequestSerializer(reservation_request).data)
 
-        reservation_request.status = 'approved'
-        reservation_request.reviewed_by = request.user if request.user.is_authenticated else None
-        reservation_request.reviewed_at = timezone.now()
-        reservation_request.save(update_fields=['status', 'reviewed_by', 'reviewed_at'])
+            approval_time = timezone.now()
+            reservation_request.status = 'approved'
+            reservation_request.reviewed_by = request.user
+            reservation_request.reviewed_at = approval_time
+            reservation_request.save(update_fields=['status', 'reviewed_by', 'reviewed_at'])
 
-        lot = reservation_request.lot
-        lot.status = 'reserved'
-        lot.save(update_fields=['status'])
-        sync_blueprint_lot_status(lot, 'reserved')
+            lot = reservation_request.lot
+            lot.status = 'reserved'
+            lot.save(update_fields=['status'])
+            sync_blueprint_lot_status(lot, 'reserved')
 
-        ReservationRequest.objects.filter(
-            lot=lot,
-            status='pending',
-        ).exclude(pk=reservation_request.pk).update(status='declined')
+            ReservationRequest.objects.filter(
+                lot=lot,
+                status='pending',
+            ).exclude(pk=reservation_request.pk).update(status='declined')
 
-        Notification.objects.create(
-            user=reservation_request.client,
-            reservation_request=reservation_request,
-            title='Reservation approved',
-            message=f'Your reservation for {lot.block}, Lot {lot.lot_number} has been approved. This lot is now reserved for you.',
-        )
+            Notification.objects.get_or_create(
+                user=reservation_request.client,
+                reservation_request=reservation_request,
+                title='Reservation approved',
+                defaults={
+                    'message': f'Your reservation for {lot.block}, Lot {lot.lot_number} has been approved. This lot is now reserved for you.',
+                },
+            )
+
+            if role_name(request) == 'broker':
+                broker_name = user_display_name(request.user)
+                client_name = user_display_name(reservation_request.client)
+                subdivision_name = lot.subdivision.name if lot.subdivision else 'Unknown subdivision'
+                approved_at = timezone.localtime(approval_time).strftime('%b %d, %Y at %I:%M %p %Z')
+                message = (
+                    f'Broker {broker_name} approved the reservation of {client_name} for '
+                    f'{lot.block}, Lot {lot.lot_number} — {subdivision_name} on {approved_at}.'
+                )
+                for admin in User.objects.filter(role='admin', is_active=True):
+                    Notification.objects.get_or_create(
+                        user=admin,
+                        reservation_request=reservation_request,
+                        title='Reservation Approved',
+                        defaults={'message': message},
+                    )
 
         return Response(ReservationRequestSerializer(reservation_request).data)
 
@@ -1633,12 +1656,28 @@ class NotificationListView(APIView):
     permission_classes = []
 
     def get(self, request):
+        auth_error = require_authenticated(request)
+        if auth_error:
+            return auth_error
         notifications = Notification.objects.select_related('reservation_request')
-
-        if request.user.is_authenticated:
-            notifications = notifications.filter(user=request.user)
-
+        notifications = notifications.filter(user=request.user)
         return Response(NotificationSerializer(notifications, many=True).data)
+
+
+class NotificationReadView(APIView):
+    permission_classes = []
+
+    def patch(self, request, pk):
+        auth_error = require_authenticated(request)
+        if auth_error:
+            return auth_error
+        notification = Notification.objects.filter(pk=pk, user=request.user).first()
+        if not notification:
+            return Response({'detail': 'Notification not found.'}, status=status.HTTP_404_NOT_FOUND)
+        if not notification.is_read:
+            notification.is_read = True
+            notification.save(update_fields=['is_read'])
+        return Response(NotificationSerializer(notification).data)
 
 
 def parse_blueprint_data_url(blueprint_data):

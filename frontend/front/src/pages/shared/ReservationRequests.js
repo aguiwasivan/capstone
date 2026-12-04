@@ -1,7 +1,23 @@
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import api from "../../api";
 import { ConfirmModal, EmptyState, LoadingSpinner, PageHeader, StatusBadge, Toast } from "../../components/ui/UI";
 import "./ReservationRequests.css";
+
+const timestamp = (value) => {
+  const parsed = value ? Date.parse(value) : Number.NaN;
+  return Number.isNaN(parsed) ? 0 : parsed;
+};
+
+export function groupReservationRequests(requests = []) {
+  const pending = requests
+    .filter((request) => request.status === "pending")
+    .sort((a, b) => timestamp(b.created_at) - timestamp(a.created_at));
+  const reviewed = requests
+    .filter((request) => request.status !== "pending")
+    .sort((a, b) => timestamp(b.reviewed_at) - timestamp(a.reviewed_at));
+
+  return { pending, reviewed };
+}
 
 export default function ReservationRequests({ reviewerRole = "Staff", canReview = true }) {
   const [requests, setRequests] = useState([]);
@@ -86,6 +102,9 @@ export default function ReservationRequests({ reviewerRole = "Staff", canReview 
     }
   };
 
+  const groupedRequests = useMemo(() => groupReservationRequests(requests), [requests]);
+  const orderedRequests = [...groupedRequests.pending, ...groupedRequests.reviewed];
+
   return (
     <div className="reservation-requests">
       <PageHeader
@@ -108,8 +127,15 @@ export default function ReservationRequests({ reviewerRole = "Staff", canReview 
         />
       ) : (
         <div className="request-list">
-          {requests.map((request) => (
-            <article key={request.id} className="request-card">
+          {orderedRequests.map((request, index) => (
+            <Fragment key={request.id}>
+              {index === 0 && groupedRequests.pending.length > 0 && (
+                <h2 className="request-group-heading">Pending Requests</h2>
+              )}
+              {index === groupedRequests.pending.length && groupedRequests.reviewed.length > 0 && (
+                <h2 className="request-group-heading request-group-heading-reviewed">Reviewed Requests</h2>
+              )}
+              <article className="request-card">
               <div>
                 <StatusBadge status={request.status} />
 
@@ -194,7 +220,8 @@ export default function ReservationRequests({ reviewerRole = "Staff", canReview 
               ) : (
                 <p className="request-view-only">View only</p>
               )}
-            </article>
+              </article>
+            </Fragment>
           ))}
         </div>
       )}

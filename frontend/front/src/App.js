@@ -18,7 +18,6 @@ import Users from "./pages/admin/Users";
 // Client
 import ClientLayout from "./pages/clients/ClientLayout";
 import Properties from "./pages/clients/Properties";
-import Favorites from "./pages/clients/Favorites";
 import Reservations from "./pages/clients/Reservations";
 import Profile from "./pages/clients/Profile";
 
@@ -30,7 +29,6 @@ import ReservationAnalytics from "./pages/shared/ReservationAnalytics";
 import TopPerformingAgentsAnalytics from "./pages/shared/TopPerformingAgentsAnalytics";
 import AnalyticsDashboard from "./pages/shared/AnalyticsDashboard";
 import SalesTransactions from "./pages/shared/SalesTransactions";
-import PropertyListings from "./pages/shared/PropertyListings";
 import AccessDenied from "./pages/shared/AccessDenied";
 import AgentDashboard from "./pages/agents/Dashboard";
 
@@ -57,9 +55,9 @@ function RoleAccess({ user, allowedRoles, children }) {
 
 function monitoringLinks(basePath, { includeNotifications = false } = {}) {
   return [
-    { label: "Reports", to: `${basePath}/reports`, group: "Main", icon: "BarChart3" },
+    { label: "Reports", to: `${basePath}/reports`, group: "Reports & Analytics", icon: "BarChart3" },
     ...(includeNotifications
-      ? [{ label: "Notifications", to: `${basePath}/notifications`, group: "Monitoring", icon: "Bell" }]
+      ? [{ label: "Notifications", to: `${basePath}/notifications`, group: "Monitoring", icon: "Bell", showUnreadBadge: true }]
       : []),
   ];
 }
@@ -84,10 +82,9 @@ function AppRoutes() {
               basePath="/admin"
               links={[
                 { label: "Dashboard", to: "/admin/dashboard", group: "Main", icon: "LayoutDashboard" },
+                { label: "Lot Visualization", to: "/admin/properties", group: "Property Management", icon: "Map" },
+                { label: "Sales Transactions", to: "/admin/sales", group: "Sales & Commissions", icon: "BadgeDollarSign" },
                 ...monitoringLinks("/admin", { includeNotifications: true }),
-                { label: "Property Listings", to: "/admin/property-listings/sale", group: "Property Management", icon: "Building2" },
-                { label: "Lots", to: "/admin/properties", group: "Property Management", icon: "Map" },
-                { label: "Sales Transactions", to: "/admin/sales", group: "Property Management", icon: "BadgeDollarSign" },
                 { label: "Users", to: "/admin/users", group: "User Management", icon: "Users" },
                 { label: "Profile", to: "/admin/profile", group: "Account", icon: "UserCog" },
               ]}
@@ -100,8 +97,6 @@ function AppRoutes() {
         <Route path="users" element={<Users />} />
         <Route path="properties" element={<Properties />} />
         <Route path="blueprints" element={<Navigate to="/admin/properties" replace />} />
-        <Route path="property-listings" element={<Navigate to="/admin/property-listings/sale" replace />} />
-        <Route path="property-listings/:listingType" element={<PropertyListings basePath="/admin/property-listings" />} />
         <Route path="notifications" element={<Notifications />} />
         <Route path="sales" element={<SalesTransactions />} />
         <Route path="reports" element={<ReportsRoute />} />
@@ -125,10 +120,6 @@ function AppRoutes() {
         <Route path="dashboard" element={<Navigate to="/client/lot" replace />} />
         <Route path="lot" element={<Properties />} />
         <Route path="blueprint" element={<Navigate to="/client/lot" replace />} />
-        <Route path="properties" element={<Navigate to="/client/property-listings/sale" replace />} />
-        <Route path="property-listings" element={<Navigate to="/client/property-listings/sale" replace />} />
-        <Route path="property-listings/:listingType" element={<PropertyListings basePath="/client/property-listings" />} />
-        <Route path="favorites" element={<Favorites />} />
         <Route path="reservations" element={<Reservations />} />
         <Route path="profile" element={<Profile />} />
       </Route>
@@ -143,11 +134,10 @@ function AppRoutes() {
               basePath="/manager"
               links={[
                 { label: "Dashboard", to: "/manager/dashboard", group: "Main", icon: "LayoutDashboard" },
+                { label: "Lot Visualization", to: "/manager/properties", group: "Property Management", icon: "Map" },
+                { label: "Sales Transactions", to: "/manager/sales", group: "Sales & Commissions", icon: "BadgeDollarSign" },
                 ...monitoringLinks("/manager"),
-                { label: "Property Listings", to: "/manager/property-listings/sale", group: "Property Management", icon: "Building2" },
-                { label: "Lots", to: "/manager/properties", group: "Property Management", icon: "Map" },
-                { label: "Sales Transactions", to: "/manager/sales", group: "Property Management", icon: "BadgeDollarSign" },
-                { label: "Requests", to: "/manager/requests", group: "Client Management", icon: "Inbox" },
+                { label: "Reservation Requests", to: "/manager/requests", group: "Client Management", icon: "Inbox" },
                 { label: "Profile", to: "/manager/profile", group: "Account", icon: "User" },
               ]}
             />
@@ -157,8 +147,6 @@ function AppRoutes() {
         <Route index element={<ManagerDashboard />} />
         <Route path="dashboard" element={<ManagerDashboard />} />
         <Route path="properties" element={<Properties />} />
-        <Route path="property-listings" element={<Navigate to="/manager/property-listings/sale" replace />} />
-        <Route path="property-listings/:listingType" element={<PropertyListings basePath="/manager/property-listings" />} />
         <Route path="sales" element={<SalesTransactions />} />
         <Route path="requests" element={<ReservationRequests reviewerRole="Manager" />} />
         <Route
@@ -204,11 +192,10 @@ function AppRoutes() {
               roleName="Broker"
               basePath="/broker"
               links={[
-                { label: "Dashboard", to: "/broker/dashboard", icon: "LayoutDashboard" },
-                { label: "Property Listings", to: "/broker/property-listings/sale", group: "Property Management", icon: "Building2" },
-                { label: "Lots", to: "/broker/properties", group: "Property Management", icon: "Map" },
-                { label: "Sales Transactions", to: "/broker/sales", group: "Property Management", icon: "BadgeDollarSign" },
-                { label: "Requests", to: "/broker/requests", group: "Client Management", icon: "Inbox" },
+                { label: "Dashboard", to: "/broker/dashboard", group: "Main", icon: "LayoutDashboard" },
+                { label: "Lot Visualization", to: "/broker/properties", group: "Property Management", icon: "Map" },
+                { label: "Sales Transactions", to: "/broker/sales", group: "Sales & Commissions", icon: "BadgeDollarSign" },
+                { label: "Reservation Requests", to: "/broker/requests", group: "Client Management", icon: "Inbox" },
                 { label: "Profile", to: "/broker/profile", group: "Account", icon: "User" },
               ]}
             />
@@ -218,8 +205,6 @@ function AppRoutes() {
         <Route index element={<BrokerDashboard />} />
         <Route path="dashboard" element={<BrokerDashboard />} />
         <Route path="properties" element={<Properties />} />
-        <Route path="property-listings" element={<Navigate to="/broker/property-listings/sale" replace />} />
-        <Route path="property-listings/:listingType" element={<PropertyListings basePath="/broker/property-listings" />} />
         <Route path="sales" element={<SalesTransactions />} />
         <Route path="requests" element={<ReservationRequests reviewerRole="Broker" />} />
         <Route path="reports" element={<AccessDenied />} />
@@ -234,11 +219,10 @@ function AppRoutes() {
               roleName="Agent"
               basePath="/agent"
               links={[
-                { label: "Dashboard", to: "/agent/dashboard", icon: "LayoutDashboard" },
-                { label: "Property Listings", to: "/agent/property-listings/sale", group: "Property Management", icon: "Building2" },
-                { label: "Lots", to: "/agent/properties", group: "Property Management", icon: "Map" },
-                { label: "Sales Transactions", to: "/agent/sales", group: "Property Management", icon: "BadgeDollarSign" },
-                { label: "Requests", to: "/agent/requests", group: "Client Management", icon: "Inbox" },
+                { label: "Dashboard", to: "/agent/dashboard", group: "Main", icon: "LayoutDashboard" },
+                { label: "Lot Visualization", to: "/agent/properties", group: "Property Management", icon: "Map" },
+                { label: "Sales Transactions", to: "/agent/sales", group: "Sales & Commissions", icon: "BadgeDollarSign" },
+                { label: "Reservation Requests", to: "/agent/requests", group: "Client Management", icon: "Inbox" },
                 { label: "Profile", to: "/agent/profile", group: "Account", icon: "User" },
               ]}
             />
@@ -248,8 +232,6 @@ function AppRoutes() {
         <Route index element={<AgentDashboard />} />
         <Route path="dashboard" element={<AgentDashboard />} />
         <Route path="properties" element={<Properties />} />
-        <Route path="property-listings" element={<Navigate to="/agent/property-listings/sale" replace />} />
-        <Route path="property-listings/:listingType" element={<PropertyListings basePath="/agent/property-listings" />} />
         <Route path="sales" element={<SalesTransactions />} />
         <Route path="requests" element={<ReservationRequests reviewerRole="Agent" canReview={false} />} />
         <Route path="reports" element={<AccessDenied />} />
