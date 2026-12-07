@@ -95,7 +95,7 @@ class SaleTransactionSerializer(serializers.ModelSerializer):
             'created_by',
             'created_at',
         ]
-        read_only_fields = ['created_by', 'created_at']
+        read_only_fields = ['broker', 'created_by', 'created_at']
 
     @staticmethod
     def _person_name(person):
@@ -154,11 +154,6 @@ class SaleTransactionSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError('Selected user must be a manager.')
         return value
 
-    def validate_broker(self, value):
-        if value and value.role != 'broker':
-            raise serializers.ValidationError('Selected user must be a broker.')
-        return value
-
     def validate_client(self, value):
         if value and value.role != 'client':
             raise serializers.ValidationError('Selected user must be a client.')
@@ -213,12 +208,20 @@ class SaleTransactionSerializer(serializers.ModelSerializer):
         validated_data.setdefault('client', reservation.client)
         return validated_data
 
+    @staticmethod
+    def approving_broker(reservation):
+        reviewer = reservation.reviewed_by if reservation else None
+        if reviewer and reviewer.role == 'broker':
+            return reviewer
+        return None
+
     @transaction.atomic
     def create(self, validated_data):
         validated_data = self.apply_reservation_details(validated_data)
         validated_data = self.apply_commission_percentages(validated_data)
         validated_data = self.apply_reservation_link(validated_data)
         reservation = validated_data.get('reservation')
+        validated_data['broker'] = self.approving_broker(reservation)
         if reservation and reservation.assigned_agent_id:
             if validated_data.get('agent') and validated_data['agent'].pk != reservation.assigned_agent_id:
                 raise serializers.ValidationError({'agent': 'Use the assigned reservation agent or reassign the reservation first.'})
@@ -233,6 +236,8 @@ class SaleTransactionSerializer(serializers.ModelSerializer):
         validated_data = self.apply_reservation_details(validated_data)
         validated_data = self.apply_commission_percentages(validated_data, instance)
         reservation = validated_data.get('reservation', instance.reservation)
+        if reservation:
+            validated_data['broker'] = self.approving_broker(reservation)
         agent = validated_data.get('agent', instance.agent)
         if reservation and reservation.assigned_agent_id and (not agent or agent.pk != reservation.assigned_agent_id):
             raise serializers.ValidationError({'agent': 'The sale agent must match the reservation assignment.'})

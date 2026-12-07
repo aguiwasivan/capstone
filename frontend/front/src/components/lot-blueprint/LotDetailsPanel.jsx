@@ -15,6 +15,7 @@ export default function LotDetailsPanel({
   requestMessage,
   onRequestReservation,
   onEditDetails,
+  editLabel = "Edit Details",
 }) {
   const legend = (
     <div className="lot-details-legend">
@@ -71,7 +72,7 @@ export default function LotDetailsPanel({
           <dd>{lot.location_zone && lot.location_zone !== "unassigned" ? lot.location_zone : "Not set"}</dd>
         </div>
       </dl>
-      {onEditDetails && <button type="button" onClick={onEditDetails} className="lot-details-edit-button">Edit Details</button>}
+      {onEditDetails && <button type="button" onClick={onEditDetails} className="lot-details-edit-button">{editLabel}</button>}
 
       <div className="lot-location-card">
         <div>

@@ -6,8 +6,11 @@ from rest_framework import serializers
 from .models import (
     Blueprint,
     BlueprintLot,
+    BlueprintLotImage,
     Lot,
     Notification,
+    PropertyTrippingHistory,
+    PropertyTrippingSchedule,
     ReservationRequest,
     Subdivision,
     SystemParameter,
@@ -399,6 +402,13 @@ class OptionalLotTextField(serializers.CharField):
         return super().run_validation('' if data is None else data)
 
 
+class BlueprintLotImageSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = BlueprintLotImage
+        fields = ['id', 'image_url', 'uploaded_at']
+        read_only_fields = fields
+
+
 class BlueprintLotSerializer(serializers.ModelSerializer):
     lot_number = OptionalLotTextField(required=False, allow_blank=True, default='')
     block_number = OptionalLotTextField(required=False, allow_blank=True)
@@ -412,6 +422,7 @@ class BlueprintLotSerializer(serializers.ModelSerializer):
     polygon_points = serializers.SerializerMethodField()
     points = serializers.SerializerMethodField()
     lot = serializers.SerializerMethodField()
+    images = BlueprintLotImageSerializer(many=True, read_only=True)
 
     class Meta:
         model = BlueprintLot
@@ -437,6 +448,9 @@ class BlueprintLotSerializer(serializers.ModelSerializer):
             'polygon_coordinates',
             'location_url',
             'location_zone',
+            'street',
+            'property_type',
+            'images',
             'confidence_score',
             'is_ai_detected',
             'polygon_points',
@@ -521,6 +535,8 @@ class LotSerializer(serializers.ModelSerializer):
             'photo_data',
             'location_url',
             'location_zone',
+            'street',
+            'property_type',
             'reserved_client_name',
             'reserved_client_email',
             'reserved_reviewed_by_name',
@@ -576,9 +592,21 @@ class ReservationRequestSerializer(serializers.ModelSerializer):
         write_only=True,
     )
     client_username = serializers.CharField(source='client.username', read_only=True)
+    client_full_name = serializers.SerializerMethodField()
     client_email = serializers.EmailField(source='client.email', read_only=True)
     client_phone_number = serializers.CharField(source='client.phone_number', read_only=True)
     reviewed_by_username = serializers.CharField(source='reviewed_by.username', read_only=True)
+    reviewed_by_full_name = serializers.SerializerMethodField()
+    reviewed_by_role = serializers.CharField(source='reviewed_by.role', read_only=True)
+
+    def get_client_full_name(self, reservation):
+        return reservation.client.get_full_name().strip() or reservation.client.username
+
+    def get_reviewed_by_full_name(self, reservation):
+        reviewer = reservation.reviewed_by
+        if not reviewer:
+            return ''
+        return reviewer.get_full_name().strip() or reviewer.username
 
     class Meta:
         model = ReservationRequest
@@ -588,6 +616,7 @@ class ReservationRequestSerializer(serializers.ModelSerializer):
             'lot_id',
             'client',
             'client_username',
+            'client_full_name',
             'client_email',
             'client_phone_number',
             'status',
@@ -595,6 +624,8 @@ class ReservationRequestSerializer(serializers.ModelSerializer):
             'assigned_agent_name',
             'reviewed_by',
             'reviewed_by_username',
+            'reviewed_by_full_name',
+            'reviewed_by_role',
             'created_at',
             'reviewed_at',
         ]
@@ -619,4 +650,42 @@ class NotificationSerializer(serializers.ModelSerializer):
             'is_read',
             'created_at',
         ]
+
+
+class PropertyTrippingHistorySerializer(serializers.ModelSerializer):
+    changed_by_name = serializers.SerializerMethodField()
+
+    def get_changed_by_name(self, row):
+        return row.changed_by.get_full_name().strip() or row.changed_by.username if row.changed_by else ''
+
+    class Meta:
+        model = PropertyTrippingHistory
+        fields = ['id', 'action', 'status', 'proposed_date', 'proposed_time', 'meeting_location',
+                  'instructions', 'preferred_date', 'preferred_time', 'reschedule_reason',
+                  'changed_by', 'changed_by_name', 'created_at']
+
+
+class PropertyTrippingScheduleSerializer(serializers.ModelSerializer):
+    client_name = serializers.SerializerMethodField()
+    assigned_agent_name = serializers.SerializerMethodField()
+    subdivision = serializers.CharField(source='reservation.lot.subdivision.name', read_only=True, default='')
+    block_number = serializers.CharField(source='reservation.lot.block', read_only=True)
+    lot_number = serializers.IntegerField(source='reservation.lot.lot_number', read_only=True)
+    history = PropertyTrippingHistorySerializer(many=True, read_only=True)
+
+    def get_client_name(self, row):
+        user = row.reservation.client
+        return user.get_full_name().strip() or user.username
+
+    def get_assigned_agent_name(self, row):
+        user = row.reservation.assigned_agent
+        return user.get_full_name().strip() or user.username if user else ''
+
+    class Meta:
+        model = PropertyTrippingSchedule
+        fields = ['id', 'reservation', 'client_name', 'assigned_agent_name', 'subdivision',
+                  'block_number', 'lot_number', 'proposed_date', 'proposed_time', 'meeting_location',
+                  'instructions', 'preferred_date', 'preferred_time', 'reschedule_reason', 'status',
+                  'confirmed_at', 'completed_at', 'cancelled_at', 'created_at', 'updated_at', 'history']
+        read_only_fields = fields
 

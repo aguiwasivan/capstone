@@ -32,6 +32,7 @@ FORECAST_MIN_MONTHS = 6
 FORECAST_LIMITED_MONTHS = 11
 WALK_FORWARD_MIN_TRAIN_MONTHS = 6
 FORECAST_LAGS = 3
+FORECAST_HORIZON_MONTHS = 6
 WALK_FORWARD_MAX_POINTS = 12
 # Serialize cache misses within a worker; retain predictions, never fitted trees.
 _forecast_lock = RLock()
@@ -359,6 +360,19 @@ def random_forest_predict_value(values):
         return _cached_random_forest_predict_value(tuple(values))
 
 
+def recursive_random_forest_forecast(values, months=FORECAST_HORIZON_MONTHS):
+    """Forecast consecutive months, feeding each model result into the next lag window."""
+    rolling_values = [Decimal(value) for value in values]
+    predictions = []
+    for _ in range(months):
+        prediction = random_forest_predict_value(tuple(rolling_values))
+        if prediction is None:
+            return []
+        predictions.append(prediction)
+        rolling_values.append(prediction)
+    return predictions
+
+
 @lru_cache(maxsize=256)
 def _cached_random_forest_predict_value(values):
     try:
@@ -438,6 +452,8 @@ def model_metric_payload(metrics):
 
 
 def build_model_comparison_response(sales):
+    if sale_has_status_field():
+        sales = sales.filter(status__in=COMPLETED_SALE_STATUSES)
     monthly_rows = (
         sales
         .annotate(month=TruncMonth('sale_date'))
@@ -488,18 +504,33 @@ def build_model_comparison_response(sales):
             else 'mixed' if demo_count
             else 'actual'
         )
-    display_history = history
     current_period = timezone.localdate().strftime('%Y-%m')
-    history = [row for row in history if row['period'] < current_period]
-    if history:
-        period = next_period_label(history[-1]['period'], 'monthly', 1)
-        while period < current_period:
-            history.append({'period': period, 'total_sales': 0, 'total_contract_price': '0.00',
-                            'agent_commission': '0.00', 'manager_commission': '0.00',
-                            'broker_commission': '0.00', 'demonstration_sales': 0,
-                            'data_source': 'actual'})
+    # Actuals are authoritative through the current partial month. Future-dated
+    # transactions are excluded, while an explicit current-month zero represents
+    # the completed-sales aggregation returning no rows (not missing data).
+    actual_history = [row for row in history if row['period'] <= current_period]
+    zero_actual = {
+        'period': current_period, 'total_sales': 0, 'total_contract_price': '0.00',
+        'agent_commission': '0.00', 'manager_commission': '0.00',
+        'broker_commission': '0.00', 'demonstration_sales': 0,
+        'data_source': 'actual',
+    }
+    if actual_history:
+        period = next_period_label(actual_history[-1]['period'], 'monthly', 1)
+        while period <= current_period:
+            actual_history.append({**zero_actual, 'period': period})
             period = next_period_label(period, 'monthly', 1)
-    values = [Decimal(item['total_contract_price']) for item in history]
+    else:
+        actual_history = [zero_actual]
+
+    for row in actual_history:
+        row['is_month_to_date'] = row['period'] == current_period
+
+    display_history = actual_history
+    # Preserve the existing training semantics: only complete calendar months
+    # become Random Forest inputs; current month-to-date is display-only.
+    training_history = [row for row in actual_history if row['period'] < current_period]
+    values = [Decimal(item['total_contract_price']) for item in training_history]
     month_count = len(values)
 
     empty_line_graph = {
@@ -517,9 +548,9 @@ def build_model_comparison_response(sales):
         return {
             'period': 'monthly',
             'history': display_history,
-            'forecast_basis': 'Completed calendar months; current and future months excluded.',
+            'forecast_basis': 'Actual sales include current month-to-date; Random Forest training uses completed calendar months only, and forecasts begin next month.',
             'forecast': [],
-            'line_graph': build_line_graph_data(history, []),
+            'line_graph': build_line_graph_data(display_history, []),
             'model_comparison': {
                 'selected_model': None,
                 'selected_model_label': None,
@@ -536,8 +567,9 @@ def build_model_comparison_response(sales):
                         'period': item['period'],
                         'actual': item['total_contract_price'],
                         'random_forest': None,
+                        'is_month_to_date': item['is_month_to_date'],
                     }
-                    for item in history
+                    for item in display_history
                 ],
                 'data_limitation_message': limitation_message,
             },
@@ -547,8 +579,13 @@ def build_model_comparison_response(sales):
             'insight': limitation_message,
         }
 
-    next_period = next_period_label(history[-1]['period'], 'monthly', 1)
-    forest_next = random_forest_predict_value(values)
+    next_period = next_period_label(current_period, 'monthly', 1)
+    forecast_periods = [
+        next_period_label(current_period, 'monthly', offset)
+        for offset in range(1, FORECAST_HORIZON_MONTHS + 1)
+    ]
+    forest_predictions = recursive_random_forest_forecast(values)
+    forest_next = forest_predictions[0] if forest_predictions else None
     forest_metrics = walk_forward_validation(values, random_forest_predict_value)
     selected_key = 'random_forest' if forest_next is not None else None
     selected_label = "Random Forest" if forest_next is not None else None
@@ -564,7 +601,7 @@ def build_model_comparison_response(sales):
         )
     elif month_count <= FORECAST_LIMITED_MONTHS:
         limitation_message = (
-            'Limited reliability: only an initial next-month forecast is available with fewer than 12 completed monthly records.'
+            'Limited reliability: the six-month forecast is based on fewer than 12 completed monthly records.'
         )
     if month_count > WALK_FORWARD_MIN_TRAIN_MONTHS + WALK_FORWARD_MAX_POINTS:
         limitation_message = ' '.join(filter(None, [limitation_message,
@@ -573,41 +610,46 @@ def build_model_comparison_response(sales):
     forecast = []
     if forest_next is not None:
         component_predictions = {
-            field: random_forest_predict_value([Decimal(item[field]) for item in history])
+            field: recursive_random_forest_forecast([Decimal(item[field]) for item in training_history])
             for field in ['total_sales', 'agent_commission', 'manager_commission', 'broker_commission']
         }
-        forecast = [{
-            'period': next_period,
-            'predicted_sales': round(component_predictions['total_sales']) if component_predictions['total_sales'] is not None else None,
-            'predicted_contract_price': decimal_to_string(forest_next),
-            **{
-                f'predicted_{field}': decimal_to_string(component_predictions[field])
-                if component_predictions[field] is not None else None
-                for field in ['agent_commission', 'manager_commission', 'broker_commission']
-            },
-            'selected_model': selected_key,
-        }]
+        if all(len(predictions) == FORECAST_HORIZON_MONTHS for predictions in component_predictions.values()):
+            forecast = [
+                {
+                    'period': period,
+                    'forecast_month': int(period[5:7]),
+                    'forecast_year': int(period[:4]),
+                    'predicted_sales': round(component_predictions['total_sales'][index]),
+                    'predicted_contract_price': decimal_to_string(forest_predictions[index]),
+                    **{
+                        f'predicted_{field}': decimal_to_string(component_predictions[field][index])
+                        for field in ['agent_commission', 'manager_commission', 'broker_commission']
+                    },
+                    'selected_model': selected_key,
+                }
+                for index, period in enumerate(forecast_periods)
+            ]
 
     comparison_series = [
         {
             'period': item['period'],
             'actual': item['total_contract_price'],
             'random_forest': None,
+            'is_month_to_date': item['is_month_to_date'],
         }
-        for item in history
+        for item in display_history
     ]
-    if forest_next is not None:
-        comparison_series.append({
-            'period': next_period,
-            'actual': None,
-            'random_forest': decimal_to_string(forest_next),
-        })
+    comparison_series.extend({
+        'period': item['period'],
+        'actual': None,
+        'random_forest': item['predicted_contract_price'],
+    } for item in forecast)
 
-    line_graph = build_line_graph_data(history, forecast)
+    line_graph = build_line_graph_data(display_history, forecast)
     return {
         'period': 'monthly',
         'history': display_history,
-        'forecast_basis': 'Completed calendar months; current and future months excluded.',
+        'forecast_basis': 'Actual sales include current month-to-date; Random Forest training uses completed calendar months only, and forecasts begin next month.',
         'forecast': forecast,
         'line_graph': line_graph,
         'model_comparison': {
@@ -620,9 +662,9 @@ def build_model_comparison_response(sales):
             },
             'forecasts': {
                 'random_forest': [{
-                    'period': next_period,
-                    'predicted_sales': decimal_to_string(forest_next),
-                }] if forest_next is not None else [],
+                    'period': item['period'],
+                    'predicted_sales': item['predicted_contract_price'],
+                } for item in forecast],
             },
             'line_chart': comparison_series,
             'data_limitation_message': limitation_message,
@@ -631,7 +673,7 @@ def build_model_comparison_response(sales):
         'next_month_predicted_sales': decimal_to_string(forest_next) if forest_next is not None else None,
         'data_limitation_message': limitation_message,
         'insight': (
-            f"{selected_label} is used for the next-month forecast."
+            f"{selected_label} is used for the next six-month forecast."
             if not limitation_message else limitation_message
         ),
     }

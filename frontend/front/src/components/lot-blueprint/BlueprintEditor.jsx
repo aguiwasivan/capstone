@@ -3,6 +3,7 @@ import BlueprintViewer from "./BlueprintViewer";
 import { lotStatusClass, polygonPoints } from "./lotBlueprintUtils";
 import "./LotBlueprint.css";
 import { LOCATION_ZONES } from "../../pages/shared/lotDemandUtils";
+import PropertyImagesEditor from "./PropertyImagesEditor";
 
 const emptyDraft = {
   block_number: "",
@@ -14,6 +15,8 @@ const emptyDraft = {
   description: "",
   location_url: "",
   location_zone: "unassigned",
+  street: "",
+  property_type: "",
 };
 
 export function getSvgPoint(event, width, height) {
@@ -42,6 +45,7 @@ export default function BlueprintEditor({
   correctionRef,
   onDirtyChange,
   visibleLotIds,
+  onImagesChange,
 }) {
   const [points, setPoints] = useState([]);
   const [draft, setDraft] = useState(emptyDraft);
@@ -81,6 +85,8 @@ export default function BlueprintEditor({
       description: lot.description || "",
       location_url: lot.location_url || "",
       location_zone: lot.location_zone || "unassigned",
+      street: lot.street || "",
+      property_type: lot.property_type || "",
     };
     originalDraft.current = values;
     setDraft(values);
@@ -346,6 +352,17 @@ export default function BlueprintEditor({
                 placeholder="Paste Google Maps link or address"
               />
             </label>
+            <fieldset className="property-type-fieldset">
+              <legend>Property Type</legend>
+              <label><input type="radio" name="property-type" value="vacant_lot" checked={draft.property_type === "vacant_lot"} onChange={(event) => setDraft({ ...draft, property_type: event.target.value })} /> Vacant Lot</label>
+              <label><input type="radio" name="property-type" value="house" checked={draft.property_type === "house"} onChange={(event) => setDraft({ ...draft, property_type: event.target.value })} /> House</label>
+            </fieldset>
+            <label>
+              Street
+              <input value={draft.street} onChange={(event) => setDraft({ ...draft, street: event.target.value })} placeholder="Street name (optional)" />
+            </label>
+            {editingLot && !editingLot.is_local && <PropertyImagesEditor lot={editingLot} onImagesChange={(images) => onImagesChange(editingLot.id, images)} />}
+            {editingLot?.is_local && <p className="lot-panel-muted">Save corrections before uploading property images for this new lot.</p>}
 
             <div className="editor-actions">
               <button type="submit" disabled={points.length < 3}>

@@ -9,6 +9,7 @@ export function ForecastTooltip({ active, payload }) {
   return <div className="sales-forecast-tooltip">
     <strong>{monthLabel(row.period)}</strong>
     {row.actual !== null && <p><span>Actual sales</span><b>{peso(row.actual)}</b></p>}
+    {row.actual !== null && row.isMonthToDate && <p><span>Period status</span><b>Actual month-to-date</b></p>}
     {row.actual !== null && row.data_source === "demonstration" && <p><span>Source</span><b>Demonstration data</b></p>}
     {row.actual !== null && row.data_source === "mixed" && <p><span>Source</span><b>Actual + demonstration data</b></p>}
     {row.random_forest !== null && <p><span>Random Forest forecast</span><b>{peso(row.random_forest)}</b></p>}
@@ -41,12 +42,12 @@ function SalesModelComparison({ predictions }) {
     <section className="role-panel sales-model-comparison-panel sales-forecast-panel" aria-label="Random Forest sales forecast">
       <header className="sales-forecast-heading">
         <div><p className="sales-forecast-eyebrow">Sales outlook</p><h2>Random Forest Sales Forecast</h2>
-          <p>Monthly total contract value, based on completed calendar months.</p></div>
+          <p>Actual sales through the current month, followed by a six-month forecast.</p></div>
         <span className="sales-forecast-model">{comparison.selected_model_label || "Model unavailable"}</span>
       </header>
       <div className="sales-forecast-stats">
         <section className="sales-forecast-stat"><p>Latest actual sales</p><strong>{peso(latest?.actual)}</strong><span>{latest ? monthLabel(latest.period) : "No actual sales available"}</span></section>
-        <section className="sales-forecast-stat forecast"><p>Predicted next-month sales</p><strong>{peso(predicted)}</strong><span>{comparison.next_period ? monthLabel(comparison.next_period) : "Awaiting forecast"}</span></section>
+        <section className="sales-forecast-stat forecast"><p>First forecast month</p><strong>{peso(predicted)}</strong><span>{comparison.next_period ? monthLabel(comparison.next_period) : "Awaiting forecast"}</span></section>
         <section className="sales-forecast-stat"><p>Forecast difference</p><strong>{percent}</strong><span>{latest?.actual === 0 ? "Cannot calculate a percentage from a ₱0 baseline" : "Compared with the latest actual month"}</span></section>
       </div>
       <div className="sales-forecast-chart-card">
@@ -69,12 +70,12 @@ function SalesModelComparison({ predictions }) {
         <p className="sales-forecast-data-note">{zeroMonths > 0 ? `${zeroMonths} completed month${zeroMonths === 1 ? " has" : "s have"} ₱0 recorded sales in the API, including months without recorded transactions. ` : ""}Missing values appear as gaps. The dashed segment starts at the previous actual month when available; only orange dots are forecasts.</p>
         <details className="sales-forecast-data"><summary>View monthly values</summary><div className="sales-forecast-table-wrap"><table><caption>Values supplied by the sales forecast API</caption>
           <thead><tr><th scope="col">Month</th><th scope="col">Actual sales</th><th scope="col">Data source</th><th scope="col">Forecast</th></tr></thead>
-          <tbody>{rows.map((row) => <tr key={row.period}><th scope="row">{monthLabel(row.period)}</th><td>{peso(row.actual)}</td><td>{row.actual === null ? "Not applicable" : row.data_source === "demonstration" ? "Demonstration" : row.data_source === "mixed" ? "Actual + demonstration" : "Actual"}</td><td>{peso(row.random_forest)}</td></tr>)}</tbody>
+          <tbody>{rows.map((row) => <tr key={row.period}><th scope="row">{monthLabel(row.period)}</th><td>{peso(row.actual)}</td><td>{row.actual === null ? "Not applicable" : row.data_source === "demonstration" ? "Demonstration" : row.data_source === "mixed" ? "Actual + demonstration" : row.isMonthToDate ? "Actual month-to-date" : "Actual"}</td><td>{peso(row.random_forest)}</td></tr>)}</tbody>
         </table></div></details>
       </div>
       <section className="sales-forecast-summary" aria-label="Sales forecast summary">
         <h3>Forecast Summary</h3>
-        <p className="sales-forecast-summary-lead">{predicted === null ? "A forecast is not available yet. Actual sales remain visible above." : `Random Forest projects ${peso(predicted)} in total contract value for ${monthLabel(comparison.next_period)}.`}</p>
+        <p className="sales-forecast-summary-lead">{predicted === null ? "A forecast is not available yet. Actual sales remain visible above." : `The six-month Random Forest outlook starts with ${peso(predicted)} in projected contract value for ${monthLabel(comparison.next_period)}.`}</p>
         <dl className="sales-forecast-validation"><div><dt>RMSE</dt><dd>{peso(metrics.rmse)}</dd></div><div><dt>MAE</dt><dd>{peso(metrics.mae)}</dd></div><div><dt>MAPE</dt><dd>{salesValue(metrics.mape) === null ? "Unavailable" : `${Number(metrics.mape).toFixed(2)}%`}</dd></div></dl>
         <p className="sales-forecast-data-note">{metrics.validation_points || 0} holdout months evaluated with walk-forward validation. Forecasts are estimates, not guaranteed sales.</p>
         <p>{predictions?.forecast_basis || "Forecasts require completed calendar months of sales data."}</p>

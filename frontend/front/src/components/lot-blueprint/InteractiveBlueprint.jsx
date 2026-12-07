@@ -14,6 +14,8 @@ import BlueprintEditor from "./BlueprintEditor";
 import BlueprintViewer from "./BlueprintViewer";
 import LotDetailsPanel from "./LotDetailsPanel";
 import LotFilterBar from "./LotFilterBar";
+import LotDetailsModal from "./LotDetailsModal";
+import AdminLotEditModal from "./AdminLotEditModal";
 import {
   canManageLots,
   coordinatesToApiPoints,
@@ -120,6 +122,8 @@ export default function InteractiveBlueprint({ mode = "auto" }) {
   const uploadInFlight = useRef(false);
   const [requestMessage, setRequestMessage] = useState("");
   const [recentLots, setRecentLots] = useState([]);
+  const [modalLotId, setModalLotId] = useState(null);
+  const [adminEditLotId, setAdminEditLotId] = useState(null);
 
   const selectedBlueprint = useMemo(
     () => blueprints.find((blueprint) => String(blueprint.id) === String(selectedBlueprintId)) || blueprints[0] || null,
@@ -167,7 +171,7 @@ export default function InteractiveBlueprint({ mode = "auto" }) {
     const currentLots = editor.current ? editor.current.flush() : lots;
     if (!currentLots) return;
     const original = baseline.current || [];
-    const fields = ["lot_number", "block_number", "category", "location_zone", "status", "description", "area_sqm", "price", "location_url", "coordinates"];
+    const fields = ["lot_number", "block_number", "category", "location_zone", "status", "description", "area_sqm", "price", "location_url", "street", "property_type", "coordinates"];
     const updates = [], creates = [];
     for (const lot of currentLots) {
       const previous = original.find((item) => item.id === lot.id);
@@ -235,6 +239,7 @@ export default function InteractiveBlueprint({ mode = "auto" }) {
   const selectLot = (lot) => {
     setSelectedLot(lot);
     if (!lot) return;
+    if (!isAdminMode && role === "client" && lot.status !== "open_space") setModalLotId(lot.id);
     setRecentLots((current) => [
       lot,
       ...current.filter((item) => item.id !== lot.id),
@@ -407,7 +412,7 @@ export default function InteractiveBlueprint({ mode = "auto" }) {
   };
 
   const saveLot = (payload) => {
-    const lot = { ...normalizeLot(payload, selectedBlueprint), coordinates: payload.coordinates, id: crypto.randomUUID() };
+    const lot = { ...normalizeLot(payload, selectedBlueprint), coordinates: payload.coordinates, id: crypto.randomUUID(), is_local: true };
     setLotsByBlueprint((current) => ({ ...current, [selectedBlueprint.id]: [...(current[selectedBlueprint.id] || []), lot] }));
     selectLot(lot);
     return lot;
@@ -415,6 +420,12 @@ export default function InteractiveBlueprint({ mode = "auto" }) {
 
   const updateLot = (lotId, payload) => {
     setLotsByBlueprint((current) => ({ ...current, [selectedBlueprint.id]: current[selectedBlueprint.id].map((lot) => lot.id === lotId ? { ...lot, ...payload } : lot) }));
+  };
+
+  const updateLotImages = (lotId, images) => {
+    const apply = (items) => items.map((lot) => lot.id === lotId ? { ...lot, images } : lot);
+    setLotsByBlueprint((current) => ({ ...current, [selectedBlueprint.id]: apply(current[selectedBlueprint.id] || []) }));
+    if (baseline.current) baseline.current = apply(baseline.current);
   };
 
   const deleteLot = (lotId) => {
@@ -425,6 +436,13 @@ export default function InteractiveBlueprint({ mode = "auto" }) {
     const lot = lots.find((item) => item.id === lotId);
     if (!lot) return;
     updateLot(lotId, { status });
+  };
+
+  const applyAdminLotUpdate = (rawLot) => {
+    const updated = normalizeLot(rawLot, selectedBlueprint);
+    setCurrentLots(lots.map((lot) => lot.id === updated.id ? updated : lot));
+    setSelectedLot(updated);
+    setRecentLots((current) => current.map((lot) => lot.id === updated.id ? updated : lot));
   };
 
   const requestReservation = async (lot) => {
@@ -466,6 +484,8 @@ export default function InteractiveBlueprint({ mode = "auto" }) {
 
   return (
     <main className="interactive-blueprint-page" aria-busy={isUploadingBlueprint}>
+      {modalLotId && selectedBlueprint?.id && <LotDetailsModal blueprintId={selectedBlueprint.id} lotId={modalLotId} onClose={() => setModalLotId(null)} />}
+      {adminEditLotId && selectedBlueprint?.id && <AdminLotEditModal blueprintId={selectedBlueprint.id} lotId={adminEditLotId} onClose={() => setAdminEditLotId(null)} onSaved={applyAdminLotUpdate} />}
       {isUploadingBlueprint && (
         <div className="blueprint-upload-overlay" role="status" aria-live="polite">
           <div className="blueprint-upload-card">
@@ -611,6 +631,7 @@ export default function InteractiveBlueprint({ mode = "auto" }) {
           onUpdateLot={updateLot}
           onDeleteLot={deleteLot}
           onStatusChange={updateStatus}
+          onImagesChange={updateLotImages}
           onImageSelected={handleImageSelected}
           isUploadingBlueprint={isUploadingBlueprint}
         />
@@ -633,7 +654,8 @@ export default function InteractiveBlueprint({ mode = "auto" }) {
             />
 
             <LotDetailsPanel
-              onEditDetails={isAdminMode ? () => enterCorrectionMode(selectedLot) : undefined}
+              onEditDetails={isAdminMode ? () => setAdminEditLotId(selectedLot?.id) : undefined}
+              editLabel="Edit Lot"
               lot={selectedLot}
               role={role}
               isRequesting={isRequesting}

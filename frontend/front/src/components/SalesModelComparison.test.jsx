@@ -92,3 +92,12 @@ test("identifies demonstration history without relabeling the forecast", () => {
   expect(tooltip).toContain("Demonstration data");
   expect(tooltip).not.toContain("Random Forest forecast");
 });
+
+test("tooltip identifies current actual sales as month-to-date", () => {
+  const actual = renderToStaticMarkup(<ForecastTooltip active payload={[{ payload: {
+    period: "2026-12", actual: 1500, random_forest: null, isMonthToDate: true,
+  } }]} />);
+  expect(actual).toContain("Actual sales");
+  expect(actual).toContain("Actual month-to-date");
+  expect(actual).not.toContain("Random Forest forecast");
+});

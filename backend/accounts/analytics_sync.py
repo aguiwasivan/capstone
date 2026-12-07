@@ -56,6 +56,8 @@ def sync_blueprint_lot(blueprint_lot, ambiguous_ids=None):
         'polygon_points': blueprint_lot.polygon_coordinates or blueprint_lot.coordinates or [],
         'location_url': blueprint_lot.location_url or '',
         'location_zone': blueprint_lot.location_zone,
+        'street': blueprint_lot.street,
+        'property_type': blueprint_lot.property_type,
         'status': blueprint_lot.status,
     }
     lot, created = Lot.objects.get_or_create(

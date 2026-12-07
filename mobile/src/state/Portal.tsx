@@ -7,7 +7,7 @@ import { canReserve, canReview } from '../lib/properties';
 import type { Property, Snapshot, Tokens, User } from '../lib/types';
 import { PortalSync, REFRESH_INTERVAL_MS, type SyncGroup } from '../lib/sync';
 
-const empty: Snapshot = { properties: [], reservations: [], notices: [] };
+const empty: Snapshot = { properties: [], reservations: [], notices: [], trippings: [] };
 const { locked: releaseApiLocked, server: defaultServer } = apiConfiguration(__DEV__, Updates.channel, process.env.EXPO_PUBLIC_RELEASE_API_LOCK === 'true', process.env.EXPO_PUBLIC_API_URL);
 const Context = createContext<PortalValue | null>(null);
 type PortalValue = {
@@ -17,6 +17,7 @@ type PortalValue = {
   logout: () => Promise<void>; restore: () => Promise<void>; dismissStartupError: () => void;
   refresh: () => Promise<Snapshot>; loadGroups: (groups: SyncGroup[]) => Promise<Snapshot>; reserve: (property: Property) => Promise<void>;
   review: (id: number, action: 'approve' | 'decline') => Promise<void>;
+  updateTripping: (id: number, action: 'confirm' | 'request_reschedule', details?: Record<string, string>) => Promise<void>;
 };
 
 export function PortalProvider({ children }: { children: React.ReactNode }) {
@@ -159,7 +160,13 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
     if (action === 'approve' && !['available', 'pending'].includes(reservation.lot.status)) throw new Error('This lot is no longer available for approval.');
     await client!.request(`reservation-requests/${id}/${action}/`, { method: 'POST' });
   });
-  return <Context.Provider value={{ user, booting, server, data, refreshing, syncing, busy, lastSync, error, startupError, startupMessage, syncReady, loading, loaded, groupErrors, login, logout, restore, dismissStartupError: () => setStartupError(''), refresh, loadGroups, reserve, review }}>{children}</Context.Provider>;
+  const updateTripping = async (id: number, action: 'confirm' | 'request_reschedule', details: Record<string, string> = {}) => perform(['trippings', 'notices'], async (snapshot) => {
+    if (!user || user.role !== 'client') throw new Error('Only clients can respond to a property tripping proposal.');
+    const schedule = snapshot.trippings.find((item) => item.id === id);
+    if (!schedule || !['pending_confirmation', 'confirmed'].includes(schedule.status)) throw new Error('This property tripping schedule is no longer awaiting your response.');
+    await client!.request(`property-trippings/${id}/`, { method: 'PATCH', body: JSON.stringify({ action, ...details }) });
+  });
+  return <Context.Provider value={{ user, booting, server, data, refreshing, syncing, busy, lastSync, error, startupError, startupMessage, syncReady, loading, loaded, groupErrors, login, logout, restore, dismissStartupError: () => setStartupError(''), refresh, loadGroups, reserve, review, updateTripping }}>{children}</Context.Provider>;
 }
 export function usePortal() {
   const value = useContext(Context);

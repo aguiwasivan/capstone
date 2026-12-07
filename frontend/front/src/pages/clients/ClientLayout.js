@@ -2,6 +2,7 @@ import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useContext, useEffect, useState } from "react";
 import { AuthContext } from "../../context/AuthContext";
 import { clientRoutes } from "../../routes";
+import usePropertyTrippingBadgeCount from "../../hooks/usePropertyTrippingBadgeCount";
 import "../../components/RoleLayout.css";
 import "./ClientLayout.css";
 
@@ -62,7 +63,7 @@ function ClientSidebarIcon({ name }) {
   return <svg className="role-sidebar-icon" {...commonProps}>{icons[name]}</svg>;
 }
 
-function ClientNavLink({ to, label, icon }) {
+function ClientNavLink({ to, label, icon, badgeCount = 0 }) {
   return (
     <NavLink
       to={to}
@@ -70,6 +71,7 @@ function ClientNavLink({ to, label, icon }) {
     >
       <ClientSidebarIcon name={icon} />
       <span>{label}</span>
+      {badgeCount > 0 && <b className="role-sidebar-badge tripping" aria-label={`${badgeCount} property tripping proposals waiting for your response`}>{badgeCount > 99 ? "99+" : badgeCount}</b>}
     </NavLink>
   );
 }
@@ -79,6 +81,7 @@ export default function ClientLayout() {
   const navigate = useNavigate();
   const location = useLocation();
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
+  const trippingCount = usePropertyTrippingBadgeCount(user?.role);
   const clientName =
     [user?.first_name, user?.last_name].filter(Boolean).join(" ") ||
     user?.username ||
@@ -141,6 +144,7 @@ export default function ClientLayout() {
             <div className="role-sidebar-nav-item">
               <span className="role-sidebar-group">My Activity</span>
               <ClientNavLink to={clientRoutes.reservations} label="Notifications" icon="Bell" />
+              <ClientNavLink to={clientRoutes.trippings} label="Property Trippings" icon="Bell" badgeCount={trippingCount} />
             </div>
 
             <div className="role-sidebar-nav-item">

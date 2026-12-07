@@ -1,23 +1,23 @@
 import type { ApiClient } from './client';
 import { buildProperties } from './properties';
-import type { Blueprint, Notice, Reservation, Snapshot, Role } from './types';
+import type { Blueprint, Notice, PropertyTripping, Reservation, Snapshot, Role } from './types';
 
-export type SyncGroup = 'inventory' | 'reservations' | 'notices';
+export type SyncGroup = 'inventory' | 'reservations' | 'notices' | 'trippings';
 export type SyncState = { data: Snapshot; lastSync: number; error: string; refreshing: boolean; loading: SyncGroup[]; loaded: SyncGroup[]; groupErrors: Partial<Record<SyncGroup, string>> };
-const groups: SyncGroup[] = ['inventory', 'reservations', 'notices'];
+const groups: SyncGroup[] = ['inventory', 'reservations', 'notices', 'trippings'];
 export const REFRESH_INTERVAL_MS = 45000;
 
 // One flight and retry clock per group. Secondary data never gates property publication.
 export class PortalSync {
-  private data: Snapshot = { properties: [], reservations: [], notices: [] };
+  private data: Snapshot = { properties: [], reservations: [], notices: [], trippings: [] };
   private lastSync = 0;
   private loaded = new Set<SyncGroup>();
   private stopped = false;
   private flights: Partial<Record<SyncGroup, Promise<void>>> = {};
   private errors: Partial<Record<SyncGroup, string>> = {};
-  private failures = { inventory: 0, reservations: 0, notices: 0 };
-  private due = { inventory: 0, reservations: 0, notices: 0 };
-  private revision = { inventory: 0, reservations: 0, notices: 0 };
+  private failures = { inventory: 0, reservations: 0, notices: 0, trippings: 0 };
+  private due = { inventory: 0, reservations: 0, notices: 0, trippings: 0 };
+  private revision = { inventory: 0, reservations: 0, notices: 0, trippings: 0 };
   private followups: Partial<Record<SyncGroup, Promise<void>>> = {};
   constructor(private api: Pick<ApiClient, 'request'>, private changed: (state: SyncState) => void, private now = Date.now, private role: Role = 'client') {}
   start() { this.publish(); }
@@ -42,9 +42,12 @@ export class PortalSync {
       } else if (group === 'reservations') {
         const reservations = await this.api.request<Reservation[]>('reservation-requests/');
         if (!this.stopped && revision === this.revision[group]) this.data = { ...this.data, reservations };
-      } else {
+      } else if (group === 'notices') {
         const notices = await this.api.request<Notice[]>('notifications/');
         if (!this.stopped && revision === this.revision[group]) this.data = { ...this.data, notices };
+      } else {
+        const trippings = await this.api.request<PropertyTripping[]>('property-trippings/');
+        if (!this.stopped && revision === this.revision[group]) this.data = { ...this.data, trippings };
       }
     })().then(() => {
       if (revision !== this.revision[group]) return;
@@ -54,7 +57,7 @@ export class PortalSync {
       if (revision !== this.revision[group]) throw error;
       this.failures[group]++;
       this.due[group] = this.now() + Math.min(120000, 30000 * 2 ** Math.min(this.failures[group] - 1, 2));
-      this.errors[group] = `${group === 'inventory' ? 'Lot data' : group === 'reservations' ? 'Reservations' : 'Notifications'} could not refresh. ${error instanceof Error ? error.message : 'Check your connection.'}`;
+      this.errors[group] = `${group === 'inventory' ? 'Lot data' : group === 'reservations' ? 'Reservations' : group === 'notices' ? 'Notifications' : 'Property trippings'} could not refresh. ${error instanceof Error ? error.message : 'Check your connection.'}`;
       throw error;
     }).finally(() => { delete this.flights[group]; this.publish(); });
     this.flights[group] = pending;

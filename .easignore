@@ -1,0 +1,103 @@
+# Exclude unrelated repository projects and local backups.
+/backend/
+/frontend/
+/mobile-git-backup/
+/mobile-git-original/
+/mobile/android/
+/mobile/ios/
+
+# Learn more https://docs.github.com/en/get-started/getting-started-with-git/ignoring-files
+
+# dependencies
+node_modules/
+
+# Expo
+.expo/
+dist/
+web-build/
+expo-env.d.ts
+
+# Native
+.kotlin/
+*.orig.*
+*.jks
+*.p8
+*.p12
+*.key
+*.mobileprovision
+
+# Metro
+.metro-health-check*
+
+# debug
+npm-debug.*
+yarn-debug.*
+yarn-error.*
+
+# macOS
+.DS_Store
+*.pem
+
+# local env files
+.env*.local
+
+# typescript
+*.tsbuildinfo
+
+# generated native folders
+/ios
+/android
+
+.test-build/
+.env
+.env.local
+
+
+.local-python/
+.local-venv/
+
+# Local environments and private data must not be uploaded to EAS.
+**/.local-python/
+**/.local-venv/
+**/venv/
+**/.venv/
+**/__pycache__/
+**/*.pyc
+**/.env
+**/.env.*
+**/*.sqlite
+**/*.sqlite3
+**/*.db
+**/*.db-*
+**/*.bak
+**/*.backup
+**/*.dump
+**/*.sql
+**/*.p12
+**/*.pfx
+**/*.pem
+**/*.key
+**/credentials*.json
+**/service-account*.json
+
+# Local tooling, private configuration, and generated credentials.
+.git
+/node.exe
+/npm
+/npm.cmd
+/npm.ps1
+/npx
+/npx.cmd
+/npx.ps1
+/corepack
+/corepack.cmd
+/nodevars.bat
+/install_tools.bat
+/package.json
+/package-lock.json
+**/.npmrc
+**/.aws/
+**/.ssh/
+**/*.keystore
+**/credentials.json
+**/*service-account*.json

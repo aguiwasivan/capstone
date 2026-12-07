@@ -4,8 +4,15 @@ from unittest.mock import patch
 
 from rest_framework.test import APITestCase
 
-from accounts.models import SaleTransaction, User
-from .views import random_forest_predict_value, walk_forward_validation, _cached_random_forest_predict_value
+from accounts.models import Lot, ReservationRequest, SaleTransaction, User
+from .serializers import SaleTransactionSerializer
+from .views import (
+    _cached_random_forest_predict_value,
+    build_model_comparison_response,
+    random_forest_predict_value,
+    recursive_random_forest_forecast,
+    walk_forward_validation,
+)
 
 
 class SalesForecastViewTests(APITestCase):
@@ -76,6 +83,13 @@ class SalesForecastViewTests(APITestCase):
         self.assertEqual(random_forest_predict_value(values), random_forest_predict_value(values))
         self.assertEqual(random_forest_predict_value([0] * 6), 0)
 
+    def test_recursive_forecast_feeds_each_prediction_into_the_next_month(self):
+        with patch('sales.views.random_forest_predict_value', side_effect=lambda values: Decimal(values[-1]) + 1):
+            self.assertEqual(
+                recursive_random_forest_forecast([1, 2, 3, 4, 5, 6]),
+                [Decimal(value) for value in range(7, 13)],
+            )
+
     def test_validation_only_uses_past_observations(self):
         seen = []
 
@@ -94,6 +108,91 @@ class SalesForecastViewTests(APITestCase):
         response = self.client.post('/api/sales/forecast/', self.history(), format='json')
         self.assertEqual(response.status_code, 400)
         self.assertIn('Random Forest', response.data['detail'])
+
+
+class ApprovingBrokerAssignmentTests(APITestCase):
+    def setUp(self):
+        self.client_user = User.objects.create(username='buyer-broker-test', role='client')
+        self.broker_a = User.objects.create(
+            username='broker-a', first_name='Broker', last_name='Alpha', role='broker',
+        )
+        self.broker_b = User.objects.create(username='broker-b', role='broker')
+        self.manager = User.objects.create(username='manager-reviewer', role='manager')
+        self.agent = User.objects.create(username='assigned-agent', role='agent')
+        self.lot = Lot.objects.create(
+            block='A', lot_number=101, area=100, price=Decimal('1000000'), status='reserved',
+        )
+
+    def reservation(self, reviewer):
+        return ReservationRequest.objects.create(
+            lot=self.lot,
+            client=self.client_user,
+            status='approved',
+            reviewed_by=reviewer,
+            assigned_agent=self.agent,
+        )
+
+    def sale_payload(self, reservation, **overrides):
+        payload = {
+            'reservation': reservation.pk,
+            'project': 'Broker assignment test',
+            'sale_date': date.today(),
+            'total_contract_price': '1000000.00',
+            'broker': self.broker_b.pk,
+        }
+        payload.update(overrides)
+        return payload
+
+    def test_sale_uses_approving_broker_and_ignores_submitted_broker(self):
+        reservation = self.reservation(self.broker_a)
+        serializer = SaleTransactionSerializer(data=self.sale_payload(reservation))
+        self.assertTrue(serializer.is_valid(), serializer.errors)
+        sale = serializer.save()
+        self.assertEqual(sale.broker, self.broker_a)
+        self.assertEqual(sale.agent, self.agent)
+
+    def test_manager_approval_does_not_assign_a_broker(self):
+        reservation = self.reservation(self.manager)
+        serializer = SaleTransactionSerializer(data=self.sale_payload(reservation))
+        self.assertTrue(serializer.is_valid(), serializer.errors)
+        sale = serializer.save()
+        self.assertIsNone(sale.broker)
+
+    def test_updating_linked_sale_restores_real_approving_broker(self):
+        reservation = self.reservation(self.broker_a)
+        sale = SaleTransaction.objects.create(
+            reservation=reservation,
+            lot=self.lot,
+            client=self.client_user,
+            broker=self.broker_b,
+            project='Historical value',
+            sale_date=date.today(),
+            total_contract_price=Decimal('1000000'),
+        )
+        serializer = SaleTransactionSerializer(
+            sale,
+            data={'project': 'Updated', 'broker': self.broker_b.pk},
+            partial=True,
+        )
+        self.assertTrue(serializer.is_valid(), serializer.errors)
+        self.assertEqual(serializer.save().broker, self.broker_a)
+
+    def test_updating_unlinked_historical_sale_preserves_existing_broker(self):
+        sale = SaleTransaction.objects.create(
+            broker=self.broker_b,
+            project='Historical sale',
+            sale_date=date.today(),
+            total_contract_price=Decimal('500000'),
+        )
+        serializer = SaleTransactionSerializer(
+            sale,
+            data={'project': 'Updated historical sale', 'broker': self.broker_a.pk},
+            partial=True,
+        )
+        self.assertTrue(serializer.is_valid(), serializer.errors)
+        serializer.save()
+        sale.refresh_from_db()
+        self.assertEqual(sale.broker, self.broker_b)
 
 
 class SalesPredictionAnalyticsTests(APITestCase):
@@ -139,9 +238,61 @@ class SalesPredictionAnalyticsTests(APITestCase):
         self.assertEqual(comparison['metrics']['random_forest']['validation_points'], 2)
         self.assertNotIn('damped_holt', comparison['metrics'])
         self.assertEqual(data['history'][0]['total_contract_price'], '100000.00')
-        self.assertEqual(comparison['line_chart'][-1]['period'], '2025-09')
+        self.assertEqual([row['period'] for row in data['forecast']], [
+            '2025-10', '2025-11', '2025-12', '2026-01', '2026-02', '2026-03',
+        ])
+        self.assertEqual(comparison['line_chart'][-1]['period'], '2026-03')
         self.assertIsNotNone(comparison['line_chart'][-1]['random_forest'])
         self.assertGreater(Decimal(data['forecast'][0]['predicted_agent_commission']), 0)
+
+    def test_current_month_is_actual_mtd_but_never_a_forecast_or_training_value(self):
+        SaleTransaction.objects.create(
+            agent=self.agent, project='Current month sale', sale_date=date(2025, 9, 7),
+            total_contract_price=Decimal('123456.78'), agent_commission=Decimal('1234.56'),
+        )
+        with patch('sales.views.random_forest_predict_value', wraps=random_forest_predict_value) as predict:
+            data = self.client.get('/api/sales-predictions/').data
+
+        current_actual = data['history'][-1]
+        self.assertEqual(current_actual['period'], '2025-09')
+        self.assertEqual(current_actual['total_contract_price'], '123456.78')
+        self.assertTrue(current_actual['is_month_to_date'])
+        chart_current = data['model_comparison']['line_chart'][-7]
+        self.assertEqual(chart_current['period'], '2025-09')
+        self.assertEqual(chart_current['actual'], '123456.78')
+        self.assertTrue(chart_current['is_month_to_date'])
+        self.assertIsNone(chart_current['random_forest'])
+        self.assertEqual(data['forecast'][0]['period'], '2025-10')
+        self.assertNotIn('2025-09', [row['period'] for row in data['forecast']])
+        # The first recursive forecast starts from eight completed months; the
+        # partial ninth month is display-only (later calls include predictions).
+        self.assertEqual(len(predict.call_args_list[0].args[0]), 8)
+
+    def test_current_zero_month_is_explicit_actual_and_connects_to_next_month(self):
+        data = self.client.get('/api/sales-predictions/').data
+        current_actual = data['history'][-1]
+        self.assertEqual(current_actual['period'], '2025-09')
+        self.assertEqual(current_actual['total_contract_price'], '0.00')
+        self.assertTrue(current_actual['is_month_to_date'])
+        periods = [row['period'] for row in data['model_comparison']['line_chart']]
+        self.assertEqual(periods[-7:], [
+            '2025-09', '2025-10', '2025-11', '2025-12', '2026-01', '2026-02', '2026-03',
+        ])
+
+    def test_forecast_calendar_ranges_exclude_current_month_and_cross_years(self):
+        scenarios = [
+            (date(2026, 12, 6), ['2027-01', '2027-02', '2027-03', '2027-04', '2027-05', '2027-06']),
+            (date(2027, 1, 6), ['2027-02', '2027-03', '2027-04', '2027-05', '2027-06', '2027-07']),
+            (date(2027, 6, 6), ['2027-07', '2027-08', '2027-09', '2027-10', '2027-11', '2027-12']),
+        ]
+        for today, expected_periods in scenarios:
+            with self.subTest(today=today), patch('sales.views.timezone.localdate', return_value=today), patch(
+                'sales.views.random_forest_predict_value', return_value=Decimal('100')
+            ):
+                data = build_model_comparison_response(SaleTransaction.objects.filter(agent=self.agent))
+                self.assertEqual([row['period'] for row in data['forecast']], expected_periods)
+                self.assertEqual(len(data['forecast']), 6)
+                self.assertNotIn(today.strftime('%Y-%m'), expected_periods)
 
     def test_demonstration_sales_are_identified_without_changing_actual_values(self):
         sale = SaleTransaction.objects.get(agent=self.agent, sale_date__month=1)

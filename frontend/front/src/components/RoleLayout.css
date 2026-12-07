@@ -222,6 +222,12 @@
   box-sizing: border-box;
 }
 
+.role-sidebar-badge.tripping {
+  background: #dc2626;
+  color: #ffffff;
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.16);
+}
+
 .role-sidebar-link:hover {
   background: rgba(216, 243, 228, 0.1);
   color: #ffffff;

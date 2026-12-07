@@ -35,3 +35,13 @@ export function deleteBlueprint(blueprintId) {
 export function saveBlueprintCorrections(blueprintId, payload) {
   return api.patch(`blueprints/${blueprintId}/lots/`, payload);
 }
+
+export function uploadBlueprintLotImages(lotId, files, onUploadProgress) {
+  const data = new FormData();
+  files.forEach((file) => data.append("images", file));
+  return api.post(`lots/${lotId}/images/`, data, { onUploadProgress });
+}
+
+export function deleteBlueprintLotImage(lotId, imageId) {
+  return api.delete(`lots/${lotId}/images/${imageId}/`);
+}

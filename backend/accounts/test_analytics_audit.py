@@ -119,7 +119,10 @@ class AnalyticsAuditTests(TestCase):
         self.sale(sale_date=date(2026, 12, 1))
         with patch('sales.views.random_forest_predict_value', return_value=Decimal(100)) as predict:
             data = build_model_comparison_response(SaleTransaction.objects.all())
-        self.assertEqual(data['model_comparison']['next_period'], '2026-09')
-        self.assertEqual(data['model_comparison']['line_chart'][-2]['period'], '2026-08')
-        self.assertEqual(predict.call_args_list[0].args[0][-2:], [0, 0])
-        self.assertEqual(sum(row['total_sales'] for row in data['history']), 8)
+        self.assertEqual(data['model_comparison']['next_period'], '2026-10')
+        self.assertEqual([row['period'] for row in data['forecast']], [
+            '2026-10', '2026-11', '2026-12', '2027-01', '2027-02', '2027-03',
+        ])
+        self.assertEqual(data['model_comparison']['line_chart'][-7]['period'], '2026-08')
+        self.assertEqual(predict.call_args_list[0].args[0][-2:], (0, 0))
+        self.assertEqual(sum(row['total_sales'] for row in data['history']), 6)

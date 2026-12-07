@@ -22,7 +22,6 @@ const emptySale = {
   lot: "",
   agent: "",
   manager: "",
-  broker: "",
   project: "",
   developer: "",
   sale_date: "",
@@ -38,7 +37,6 @@ const csvColumnAliases = {
   lot: ["lot", "lot_id"],
   agent: ["agent", "agent_id", "agent_email", "agent_name"],
   manager: ["manager", "manager_id", "manager_email", "manager_name"],
-  broker: ["broker", "broker_id", "broker_email", "broker_name"],
   project: ["project", "subdivision"],
   developer: ["developer"],
   sale_date: ["sale_date", "date", "sales_date", "transaction_date"],
@@ -147,8 +145,17 @@ export function reservationPropertyLabel(reservation) {
   return `Block ${block}, Lot ${lotNumber} — ${subdivision}`;
 }
 
+export function reservationClientName(reservation) {
+  return reservation?.client_full_name?.trim()
+    || reservation?.client_name?.trim()
+    || reservation?.client_username?.trim()
+    || "Client";
+}
+
 export function reservationSearchText(reservation) {
   return [
+    reservation?.client_full_name,
+    reservation?.client_name,
     reservation?.client_username,
     reservation?.lot?.block,
     reservation?.lot?.block_number,
@@ -199,6 +206,15 @@ export function reservationFormPatch(reservation, current) {
   };
 }
 
+export function approvingBrokerName(reservation) {
+  if (String(reservation?.reviewed_by_role || "").toLowerCase() !== "broker") {
+    return "No approving broker recorded";
+  }
+  return reservation.reviewed_by_full_name
+    || reservation.reviewed_by_username
+    || "No approving broker recorded";
+}
+
 export default function SalesTransactions({ embedded = false }) {
   const refreshVersion = useAnalyticsRefresh();
   const salesRequest = useRef(0);
@@ -224,7 +240,6 @@ export default function SalesTransactions({ embedded = false }) {
     () => ({
       agent: staffUsers.filter((staff) => staff.role === "agent"),
       manager: staffUsers.filter((staff) => staff.role === "manager"),
-      broker: staffUsers.filter((staff) => staff.role === "broker"),
     }),
     [staffUsers]
   );
@@ -299,7 +314,7 @@ export default function SalesTransactions({ embedded = false }) {
 
     api
       .get("users/")
-      .then((res) => setStaffUsers(res.data.filter((item) => ["agent", "manager", "broker"].includes(item.role))))
+      .then((res) => setStaffUsers(res.data.filter((item) => ["agent", "manager"].includes(item.role))))
       .catch(() => setStaffUsers([]));
 
     loadAvailableReservations();
@@ -345,7 +360,6 @@ export default function SalesTransactions({ embedded = false }) {
       lot: getCsvValue(rawRow, "lot"),
       agent: resolveStaffId(getCsvValue(rawRow, "agent"), "agent"),
       manager: resolveStaffId(getCsvValue(rawRow, "manager"), "manager"),
-      broker: resolveStaffId(getCsvValue(rawRow, "broker"), "broker"),
       project: getCsvValue(rawRow, "project"),
       developer: getCsvValue(rawRow, "developer"),
       sale_date: getCsvValue(rawRow, "sale_date"),
@@ -355,7 +369,7 @@ export default function SalesTransactions({ embedded = false }) {
       broker_commission_percent: cleanNumber(getCsvValue(rawRow, "broker_commission_percent")),
     };
 
-    ["reservation", "client", "lot", "agent", "manager", "broker"].forEach((field) => {
+    ["reservation", "client", "lot", "agent", "manager"].forEach((field) => {
       if (payload[field]) {
         payload[field] = Number(payload[field]);
       } else {
@@ -466,7 +480,7 @@ export default function SalesTransactions({ embedded = false }) {
     setToast(null);
     const payload = { ...form };
 
-    ["reservation", "client", "lot", "agent", "manager", "broker"].forEach((field) => {
+    ["reservation", "client", "lot", "agent", "manager"].forEach((field) => {
       if (payload[field]) {
         payload[field] = Number(payload[field]);
       } else {
@@ -577,7 +591,7 @@ export default function SalesTransactions({ embedded = false }) {
               </label>
               <details className="sales-csv-help">
                 <summary>CSV format</summary>
-                <p>Use: project, sale_date, total_contract_price, agent, manager, broker, commission percents.</p>
+                <p>Use: project, sale_date, total_contract_price, agent, manager, and commission percents. Broker is resolved from the reservation approval.</p>
               </details>
             </div>
           </div>
@@ -636,7 +650,7 @@ export default function SalesTransactions({ embedded = false }) {
                     value={reservationDropdownOpen
                       ? reservationSearch
                       : selectedReservation
-                        ? `${selectedReservation.client_username || "Client"} — ${reservationPropertyLabel(selectedReservation)}`
+                        ? `${reservationClientName(selectedReservation)} — ${reservationPropertyLabel(selectedReservation)}`
                         : ""}
                     onFocus={() => {
                       setReservationSearch("");
@@ -646,7 +660,7 @@ export default function SalesTransactions({ embedded = false }) {
                       setReservationSearch(event.target.value);
                       setReservationDropdownOpen(true);
                     }}
-                    placeholder="Search username, block, lot, or subdivision"
+                    placeholder="Search client name, username, block, lot, or subdivision"
                   />
                   <ChevronDown className="reservation-picker-chevron" size={17} aria-hidden="true" />
                   {reservationDropdownOpen && (
@@ -673,7 +687,7 @@ export default function SalesTransactions({ embedded = false }) {
                           onClick={() => handleReservationChange(String(reservation.id))}
                         >
                           <span>
-                            <strong>{reservation.client_username || "Client"}</strong>
+                            <strong>{reservationClientName(reservation)}</strong>
                             <small>{reservationPropertyLabel(reservation)}</small>
                           </span>
                           {String(form.reservation) === String(reservation.id) && <Check size={16} aria-hidden="true" />}
@@ -692,7 +706,7 @@ export default function SalesTransactions({ embedded = false }) {
                 <div className="reservation-summary-card">
                   <div>
                     <span>Client</span>
-                    <strong>{selectedReservation.client_username || selectedReservation.client_name || "-"}</strong>
+                    <strong>{reservationClientName(selectedReservation)}</strong>
                   </div>
                   <div>
                     <span>Lot</span>
@@ -736,7 +750,7 @@ export default function SalesTransactions({ embedded = false }) {
             <section className="sales-form-section">
               <div className="sales-form-section-heading">
                 <h3>Assigned Staff</h3>
-                <p>Select the staff members assigned to this sale.</p>
+                <p>Assign the agent and manager. The approving broker is recorded automatically.</p>
               </div>
 
               <div className="sales-staff-grid">
@@ -764,14 +778,10 @@ export default function SalesTransactions({ embedded = false }) {
                 </label>
                 <label className="sales-field">
                   <span>Broker</span>
-                  <select name="broker" value={form.broker} onChange={handleChange}>
-                    <option value="">Select broker</option>
-                    {staffByRole.broker.map((staff) => (
-                      <option key={staff.id} value={staff.id}>
-                        {getUserName(staff)}
-                      </option>
-                    ))}
-                  </select>
+                  <div className={`sales-readonly-value${selectedReservation && approvingBrokerName(selectedReservation) !== "No approving broker recorded" ? " has-value" : ""}`}>
+                    {approvingBrokerName(selectedReservation)}
+                  </div>
+                  <small>Automatically based on the Broker who approved the linked reservation.</small>
                 </label>
               </div>
             </section>

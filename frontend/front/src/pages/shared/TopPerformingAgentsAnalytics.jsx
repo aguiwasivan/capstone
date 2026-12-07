@@ -47,7 +47,6 @@ function buildQuery(filters) {
   });
   return params.toString();
 }
-
 function titleCase(value) {
   return String(value || "")
     .replace(/_/g, " ")
@@ -112,16 +111,10 @@ export default function TopPerformingAgentsAnalytics({ embedded = false }) {
       return (leftValue - rightValue) * direction;
     });
   }, [performanceData, sortDirection, sortKey]);
-  const monthlyChartData = useMemo(() => {
-    const rowsByMonth = {};
-    monthlySalesPerformance.forEach((item) => {
-      if (!rowsByMonth[item.month]) {
-        rowsByMonth[item.month] = { month: item.month, month_key: item.month_key };
-      }
-      rowsByMonth[item.month][`agent_${item.user_id}`] = Number(item.sales_amount || 0);
-    });
-    return Object.values(rowsByMonth).sort((left, right) => String(left.month_key).localeCompare(String(right.month_key)));
-  }, [monthlySalesPerformance]);
+  const monthlyChartData = useMemo(
+    () => buildMonthlySalesChartData(monthlySalesPerformance),
+    [monthlySalesPerformance]
+  );
   const monthlyLineNames = useMemo(
     () => Array.from(new Map(monthlySalesPerformance.map((item) => [item.user_id, { id: item.user_id, name: item.name }])).values()).slice(0, 6),
     [monthlySalesPerformance]
@@ -410,9 +403,10 @@ export default function TopPerformingAgentsAnalytics({ embedded = false }) {
                     type="monotone"
                     dataKey={`agent_${person.id}`}
                     name={`${person.name} (#${person.id})`}
-                    stroke={["#15803D", "#2563eb", "#dc2626", "#7c3aed", "#f59e0b", "#0f766e"][index % 6]}
+                    stroke={agentLineColor(person.name, index)}
                     strokeWidth={3}
-                    dot={{ r: 3 }}
+                    dot={{ r: 4, strokeWidth: 2 }}
+                    connectNulls={true}
                   />
                 ))}
               </LineChart>
@@ -603,4 +597,32 @@ export default function TopPerformingAgentsAnalytics({ embedded = false }) {
       </section>
     </div>
   );
+}
+const NAMED_AGENT_COLORS = new Map([
+  ["arnel caparros", "#2563eb"],
+  ["john allen bonggay", "#dc2626"],
+  ["tony stark", "#7c3aed"],
+  ["vince quinto", "#15803d"],
+]);
+const FALLBACK_AGENT_COLORS = ["#f59e0b", "#0f766e", "#0369a1", "#be123c", "#6d28d9", "#047857"];
+
+export function agentLineColor(name, fallbackIndex = 0) {
+  return NAMED_AGENT_COLORS.get(String(name || "").trim().toLowerCase())
+    || FALLBACK_AGENT_COLORS[fallbackIndex % FALLBACK_AGENT_COLORS.length];
+}
+
+export function buildMonthlySalesChartData(monthlySalesPerformance = []) {
+  const rowsByMonth = new Map();
+  monthlySalesPerformance.forEach((item) => {
+    if (!item?.month || !item?.month_key || item.user_id == null) return;
+    if (!rowsByMonth.has(item.month_key)) {
+      rowsByMonth.set(item.month_key, { month: item.month, month_key: item.month_key });
+    }
+    const amount = Number(item.sales_amount);
+    // Preserve missing values as gaps; connectNulls spans them visually without
+    // presenting a fabricated zero-sales observation.
+    rowsByMonth.get(item.month_key)[`agent_${item.user_id}`] =
+      item.sales_amount == null || item.sales_amount === "" || !Number.isFinite(amount) ? null : amount;
+  });
+  return [...rowsByMonth.values()].sort((left, right) => String(left.month_key).localeCompare(String(right.month_key)));
 }

@@ -1,0 +1,27 @@
+.tripping-page { display: grid; gap: 20px; color: var(--text); }
+.tripping-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 18px; }
+.tripping-heading h1 { margin: 4px 0 8px; color: var(--primary-strong); font-size: clamp(24px, 3vw, 34px); }
+.tripping-heading p { margin: 0; color: var(--muted); }
+.tripping-heading > strong { padding: 9px 13px; border-radius: 999px; background: #ecfdf3; color: #166534; white-space: nowrap; }
+.tripping-eyebrow { color: var(--primary) !important; font-size: 11px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; }
+.tripping-panel, .tripping-card { border: 1px solid var(--border); border-radius: 14px; background: #fff; padding: 22px; box-shadow: var(--shadow-soft); }
+.tripping-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.tripping-form h2, .tripping-form .wide, .tripping-form > button { grid-column: 1 / -1; }
+.tripping-page label { display: grid; gap: 7px; color: var(--muted); font-size: 12px; font-weight: 600; }
+.tripping-page :is(input, select, textarea) { width: 100%; box-sizing: border-box; border: 1px solid var(--border); border-radius: 9px; background: #fff; padding: 11px 12px; color: var(--text); font: inherit; }
+.tripping-page textarea { min-height: 80px; resize: vertical; }
+.tripping-page button { border: 0; border-radius: 9px; background: var(--primary); color: #fff; padding: 11px 15px; font-weight: 700; cursor: pointer; }
+.tripping-page button.secondary { background: #475569; }.tripping-page button.danger { background: #b91c1c; }.tripping-page button:disabled { opacity: .55; cursor: not-allowed; }
+.tripping-filters { display: flex; flex-wrap: wrap; gap: 14px; }.tripping-filters label { min-width: 190px; }
+.tripping-agent-filters { display: flex; align-items: center; gap: 8px; overflow-x: auto; padding: 5px; border: 1px solid var(--border); border-radius: 12px; background: #f8faf9; }
+.tripping-page .tripping-agent-filters button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; flex: 0 0 auto; background: transparent; color: var(--muted); padding: 9px 12px; }
+.tripping-page .tripping-agent-filters button.active { background: #fff; color: var(--primary-strong); box-shadow: 0 1px 4px rgba(15, 23, 42, .1); }
+.tripping-agent-filters button span { min-width: 21px; border-radius: 999px; background: #e2e8f0; padding: 2px 6px; color: #475569; font-size: 11px; }
+.tripping-agent-filters button.active span { background: #dcfce7; color: #166534; }
+.tripping-list { display: grid; gap: 16px; }.tripping-card { display: grid; gap: 17px; }
+.tripping-card-head { display: flex; justify-content: space-between; gap: 16px; }.tripping-card h2 { margin: 9px 0 0; font-size: 18px; }.tripping-card time { color: var(--primary-strong); font-weight: 700; }
+.tripping-status { display: inline-block; border-radius: 999px; padding: 6px 10px; background: #fff7ed; color: #9a3412; font-size: 11px; font-weight: 800; text-transform: uppercase; }
+.tripping-status.confirmed { background: #ecfdf3; color: #166534; }.tripping-status.completed { background: #eff6ff; color: #1d4ed8; }.tripping-status.cancelled { background: #f1f5f9; color: #475569; }.tripping-status.reschedule_requested { background: #fef2f2; color: #b91c1c; }
+.tripping-details { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }.tripping-details p { display: grid; gap: 4px; margin: 0; color: var(--muted); }.tripping-details b { color: var(--text); font-size: 12px; }
+.tripping-action-box { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; padding: 14px; border-radius: 10px; background: #f8faf9; }.tripping-actions { display: flex; flex-wrap: wrap; gap: 10px; }.tripping-request { margin: 0; padding: 12px; border-left: 3px solid #f59e0b; background: #fffbeb; }.tripping-alert { margin: 0; padding: 12px 15px; border-radius: 9px; }.tripping-alert.error { background: #fef2f2; color: #991b1b; }.tripping-alert.success { background: #ecfdf3; color: #166534; }.tripping-note { margin: 0; color: var(--muted); }
+@media (max-width: 700px) { .tripping-heading, .tripping-card-head { flex-direction: column; }.tripping-form, .tripping-details, .tripping-action-box { grid-template-columns: 1fr; }.tripping-form h2, .tripping-form .wide, .tripping-form > button { grid-column: auto; }.tripping-agent-filters { width: 100%; box-sizing: border-box; } }

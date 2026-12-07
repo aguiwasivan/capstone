@@ -29,7 +29,7 @@ test('concurrent refreshes share one request per required endpoint', async () =>
   const slow = deferred(); const f = fixture({ 'blueprints/': () => slow.promise });
   const first = f.engine.refresh(), second = f.engine.refresh();
   slow.resolve([blueprint]); await Promise.all([first, second]);
-  assert.deepEqual(f.calls.sort(), ['blueprints/', 'notifications/', 'reservation-requests/']);
+  assert.deepEqual(f.calls.sort(), ['blueprints/', 'notifications/', 'property-trippings/', 'reservation-requests/']);
 });
 test('failed inventory preserves last confirmed list with error and shared flight', async () => {
   let fail = false; const slow = deferred(); const f = fixture({ 'blueprints/': () => fail ? slow.promise : [blueprint] });
@@ -45,9 +45,9 @@ test('all groups refresh at 45 seconds, with failure backoff and no early reques
   let now = 1000, fail = false;
   const f = fixture({ 'blueprints/': () => { if (fail) throw new Error('offline'); return [blueprint]; } }, () => now);
   await f.engine.refresh(); now += 44000; await f.engine.refresh(false);
-  assert.equal(f.calls.length, 3);
+  assert.equal(f.calls.length, 4);
   now += 1000; await f.engine.refresh(false);
-  for (const path of ['blueprints/', 'reservation-requests/', 'notifications/'])
+  for (const path of ['blueprints/', 'reservation-requests/', 'notifications/', 'property-trippings/'])
     assert.equal(f.calls.filter(item => item === path).length, 2);
   fail = true; now += 45000; await assert.rejects(f.engine.refresh(false));
   now += 15000; await f.engine.refresh(false);
