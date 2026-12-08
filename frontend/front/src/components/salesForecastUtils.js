@@ -15,21 +15,19 @@ export function peso(value, compact = false) {
 }
 // Preserve explicit API zeros. Missing months/values are gaps, not invented sales.
 export function forecastRows(input = []) {
-  const byMonth = new Map(input.filter((row) => /^\d{4}-(0[1-9]|1[0-2])$/.test(row.period))
-    .map((row) => [row.period, { period: row.period, actual: salesValue(row.actual), random_forest: salesValue(row.random_forest) }]));
-  const periods = [...byMonth.keys()].sort();
-  if (!periods.length) return [];
-  const rows = [];
-  let period = periods[0];
-  while (period <= periods[periods.length - 1]) {
-    rows.push({ ...(byMonth.get(period) || { period, actual: null, random_forest: null }) });
-    const [year, month] = period.split("-").map(Number);
-    period = month === 12 ? `${String(year + 1).padStart(4, "0")}-01` : `${String(year).padStart(4, "0")}-${String(month + 1).padStart(2, "0")}`;
-  }
+  const rows = [...new Map(input.filter((row) => /^\d{4}-(0[1-9]|1[0-2])$/.test(row.period))
+    .map((row) => [row.period, { period: row.period, actual: salesValue(row.actual),
+      random_forest: salesValue(row.random_forest), isMonthToDate: row.is_month_to_date === true }])).values()]
+    .sort((left, right) => left.period.localeCompare(right.period));
   rows.forEach((row) => { row.forecastLine = row.random_forest; });
   const first = rows.findIndex((row) => row.random_forest !== null);
-  // Bridge only an adjacent actual month; never report this anchor as a prediction.
-  if (first > 0 && rows[first - 1].actual !== null) rows[first - 1].forecastLine = rows[first - 1].actual;
+  // Use the latest valid historical point as a visual forecast anchor. The
+  // actual and random_forest fields remain unchanged, so no sale is invented.
+  if (first > 0) {
+    let anchor = first - 1;
+    while (anchor >= 0 && rows[anchor].actual === null) anchor -= 1;
+    if (anchor >= 0) rows[anchor].forecastLine = rows[anchor].actual;
+  }
   return rows;
 }
 export function forecastSummary(rows, comparison) {

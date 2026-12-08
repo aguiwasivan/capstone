@@ -85,6 +85,8 @@ class Lot(models.Model):
     photo_data = models.TextField(blank=True, default='')
     location_url = models.TextField(blank=True, default='')
     location_zone = models.CharField(max_length=10, choices=LOCATION_ZONE_CHOICES, default='unassigned')
+    street = models.CharField(max_length=255, blank=True, default='')
+    property_type = models.CharField(max_length=20, choices=(('vacant_lot', 'Vacant Lot'), ('house', 'House')), blank=True, default='')
 
     class Meta:
         unique_together = ('subdivision', 'block', 'lot_number')
@@ -174,6 +176,8 @@ class BlueprintLot(models.Model):
     coordinates = models.JSONField(default=list, blank=True)
     location_url = models.TextField(blank=True, default='')
     location_zone = models.CharField(max_length=10, choices=LOCATION_ZONE_CHOICES, default='unassigned')
+    street = models.CharField(max_length=255, blank=True, default='')
+    property_type = models.CharField(max_length=20, choices=(('vacant_lot', 'Vacant Lot'), ('house', 'House')), blank=True, default='')
     confidence_score = models.FloatField(default=0)
     is_ai_detected = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -185,6 +189,16 @@ class BlueprintLot(models.Model):
 
     def __str__(self):
         return self.lot_number
+
+
+class BlueprintLotImage(models.Model):
+    lot = models.ForeignKey(BlueprintLot, on_delete=models.CASCADE, related_name='images')
+    storage_path = models.TextField()
+    image_url = models.TextField()
+    uploaded_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['uploaded_at', 'id']
 
 
 class ReservationRequest(models.Model):
@@ -246,6 +260,10 @@ class Notification(models.Model):
         null=True,
         blank=True,
     )
+    property_tripping = models.ForeignKey(
+        'PropertyTrippingSchedule', on_delete=models.CASCADE, related_name='notifications',
+        null=True, blank=True,
+    )
     title = models.CharField(max_length=150)
     message = models.TextField()
     is_read = models.BooleanField(default=False)
@@ -256,6 +274,71 @@ class Notification(models.Model):
 
     def __str__(self):
         return self.title
+
+
+class PropertyTrippingSchedule(models.Model):
+    STATUS_CHOICES = (
+        ('pending_assignment', 'Pending Agent Assignment'),
+        ('requested', 'Requested'),
+        ('pending_confirmation', 'Pending Confirmation'),
+        ('confirmed', 'Confirmed'),
+        ('declined', 'Declined'),
+        ('reschedule_requested', 'Reschedule Requested'),
+        ('completed', 'Completed'),
+        ('cancelled', 'Cancelled'),
+    )
+
+    reservation = models.OneToOneField(
+        ReservationRequest, on_delete=models.SET_NULL, related_name='tripping_schedule',
+        null=True, blank=True,
+    )
+    lot = models.ForeignKey(Lot, on_delete=models.PROTECT, related_name='tripping_requests')
+    client = models.ForeignKey(User, on_delete=models.CASCADE, related_name='tripping_requests')
+    assigned_agent = models.ForeignKey(
+        User, on_delete=models.PROTECT, related_name='assigned_tripping_requests', null=True, blank=True,
+        limit_choices_to={'role': 'agent'},
+    )
+    proposed_date = models.DateField(null=True, blank=True)
+    proposed_time = models.TimeField(null=True, blank=True)
+    meeting_location = models.CharField(max_length=255, blank=True, default='')
+    instructions = models.TextField(blank=True, default='')
+    preferred_date = models.DateField(null=True, blank=True)
+    preferred_time = models.TimeField(null=True, blank=True)
+    reschedule_reason = models.TextField(blank=True, default='')
+    status = models.CharField(max_length=30, choices=STATUS_CHOICES, default='requested')
+    proposed_by = models.ForeignKey(User, on_delete=models.PROTECT, related_name='proposed_trippings', null=True, blank=True)
+    confirmed_at = models.DateTimeField(null=True, blank=True)
+    completed_at = models.DateTimeField(null=True, blank=True)
+    cancelled_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['-created_at', 'id']
+        constraints = [
+            models.UniqueConstraint(
+                fields=['client', 'lot'], condition=models.Q(status__in=['pending_assignment', 'requested', 'pending_confirmation', 'confirmed', 'declined']),
+                name='unique_active_client_lot_tripping',
+            ),
+        ]
+
+
+class PropertyTrippingHistory(models.Model):
+    schedule = models.ForeignKey(PropertyTrippingSchedule, on_delete=models.CASCADE, related_name='history')
+    action = models.CharField(max_length=40)
+    status = models.CharField(max_length=30, choices=PropertyTrippingSchedule.STATUS_CHOICES)
+    proposed_date = models.DateField()
+    proposed_time = models.TimeField()
+    meeting_location = models.CharField(max_length=255)
+    instructions = models.TextField(blank=True, default='')
+    preferred_date = models.DateField(null=True, blank=True)
+    preferred_time = models.TimeField(null=True, blank=True)
+    reschedule_reason = models.TextField(blank=True, default='')
+    changed_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, related_name='tripping_changes')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['created_at', 'id']
 
 
 class SystemParameter(models.Model):

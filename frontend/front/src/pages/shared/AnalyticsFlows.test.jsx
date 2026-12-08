@@ -2,7 +2,7 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import api from "../../api";
-import TopPerformingAgentsAnalytics from "./TopPerformingAgentsAnalytics";
+import TopPerformingAgentsAnalytics, { agentLineColor, buildMonthlySalesChartData } from "./TopPerformingAgentsAnalytics";
 import ReservationRequests, { groupReservationRequests } from "./ReservationRequests";
 
 jest.mock("../../api", () => ({ get: jest.fn(), patch: jest.fn(), post: jest.fn() }));
@@ -10,8 +10,9 @@ jest.mock("../../hooks/useAnalyticsRefresh", () => () => 0);
 jest.mock("recharts", () => {
   const Container = ({ children }) => <div>{children}</div>;
   const Empty = () => null;
+  const Line = ({ connectNulls, name, stroke }) => <i data-chart-line={name} data-connect-nulls={String(connectNulls)} data-stroke={stroke} />;
   return { ResponsiveContainer: Container, BarChart: Container, LineChart: Container,
-    CartesianGrid: Empty, Cell: Empty, XAxis: Empty, YAxis: Empty, Tooltip: Empty, Bar: Empty, Line: Empty, Legend: Empty };
+    CartesianGrid: Empty, Cell: Empty, XAxis: Empty, YAxis: Empty, Tooltip: Empty, Bar: Empty, Line, Legend: Empty };
 });
 
 let host;
@@ -27,6 +28,43 @@ afterEach(async () => {
   await act(async () => root.unmount());
   host.remove();
   delete global.IS_REACT_ACT_ENVIRONMENT;
+});
+
+test("monthly agent sales share a timeline without fabricated values and keep stable colors", () => {
+  const rows = buildMonthlySalesChartData([
+    { month: "Mar 2026", month_key: "2026-03", user_id: 1, sales_amount: "300" },
+    { month: "Jan 2026", month_key: "2026-01", user_id: 1, sales_amount: "100" },
+    { month: "Feb 2026", month_key: "2026-02", user_id: 2, sales_amount: "200" },
+    { month: "Feb 2026", month_key: "2026-02", user_id: 1, sales_amount: null },
+  ]);
+  expect(rows.map((row) => row.month_key)).toEqual(["2026-01", "2026-02", "2026-03"]);
+  expect(rows[0]).toMatchObject({ agent_1: 100 });
+  expect(rows[0]).not.toHaveProperty("agent_2");
+  expect(rows[1]).toMatchObject({ agent_1: null, agent_2: 200 });
+  expect(rows[2]).toMatchObject({ agent_1: 300 });
+  expect(agentLineColor("Arnel Caparros")).toBe("#2563eb");
+  expect(agentLineColor("John Allen Bonggay")).toBe("#dc2626");
+  expect(agentLineColor("Tony Stark")).toBe("#7c3aed");
+  expect(agentLineColor("Vince Quinto")).toBe("#15803d");
+});
+
+test("every monthly agent series spans null gaps and keeps its named color", async () => {
+  const monthly = [
+    { month: "Jan 2026", month_key: "2026-01", user_id: 1, name: "Arnel Caparros", sales_amount: "100" },
+    { month: "Mar 2026", month_key: "2026-03", user_id: 1, name: "Arnel Caparros", sales_amount: "300" },
+    { month: "Feb 2026", month_key: "2026-02", user_id: 2, name: "John Allen Bonggay", sales_amount: "200" },
+  ];
+  api.get.mockImplementation((url) => Promise.resolve({ data: url === "subdivisions/" ? [] :
+    url.startsWith("analytics/top-performing-agents/")
+      ? { summary: {}, performance_data: [], monthly_sales_performance: monthly }
+      : { summary: {}, agent_pipeline_forecasts: [] } }));
+
+  await act(async () => root.render(<TopPerformingAgentsAnalytics embedded />));
+
+  const lines = [...host.querySelectorAll("[data-chart-line]")];
+  expect(lines).toHaveLength(2);
+  expect(lines.every((line) => line.dataset.connectNulls === "true")).toBe(true);
+  expect(lines.map((line) => line.dataset.stroke)).toEqual(["#2563eb", "#dc2626"]);
 });
 
 test("pipeline shows unassigned counts even before conversion history exists", async () => {
@@ -88,6 +126,18 @@ test("an approved request immediately moves below the remaining pending requests
   expect([...host.querySelectorAll(".request-group-heading")].map((node) => node.textContent)).toEqual(["Pending Requests", "Reviewed Requests"]);
 });
 
+test("approval displays the backend error instead of a misleading availability message", async () => {
+  const request = { id: 31, status: "pending", created_at: "2026-02-01T10:00:00Z", lot: { lot_number: "31" } };
+  api.get.mockImplementation((url) => Promise.resolve({ data: url === "reservation-agents/" ? [] : [request] }));
+  api.post.mockRejectedValue({ response: { data: { detail: "Only managers and brokers can approve reservation requests." } } });
+
+  await act(async () => root.render(<ReservationRequests />));
+  await act(async () => host.querySelector(".request-accept-button").click());
+
+  expect(host.textContent).toContain("Only managers and brokers can approve reservation requests.");
+  expect(host.textContent).not.toContain("lot may no longer be available");
+  expect(host.querySelector(".request-accept-button").disabled).toBe(false);
+});
 test("a declined request immediately moves below the remaining pending requests", async () => {
   const older = { id: 21, status: "pending", created_at: "2026-02-01T10:00:00Z", lot: { lot_number: "21" } };
   const newer = { id: 22, status: "pending", created_at: "2026-02-02T10:00:00Z", lot: { lot_number: "22" } };

@@ -2,6 +2,7 @@ import { useContext, useEffect, useState } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { AuthContext } from "../context/AuthContext";
 import useNotificationUnreadCount from "../hooks/useNotificationUnreadCount";
+import usePropertyTrippingBadgeCount from "../hooks/usePropertyTrippingBadgeCount";
 import "./RoleLayout.css";
 
 function SidebarIcon({ name }) {
@@ -117,6 +118,9 @@ export default function RoleLayout({ roleName, basePath, links }) {
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const { user, logout } = useContext(AuthContext);
   const unreadNotifications = useNotificationUnreadCount(links.some((link) => link.showUnreadBadge));
+  const trippingActionCount = usePropertyTrippingBadgeCount(
+    links.some((link) => link.showTrippingBadge) ? user?.role : "",
+  );
   const displayName =
     [user?.first_name, user?.last_name].filter(Boolean).join(" ") ||
     user?.username ||
@@ -194,6 +198,11 @@ export default function RoleLayout({ roleName, basePath, links }) {
                     {link.showUnreadBadge && unreadNotifications > 0 && (
                       <b className="role-sidebar-badge" aria-label={`${unreadNotifications} unread notifications`}>
                         {unreadNotifications > 99 ? "99+" : unreadNotifications}
+                      </b>
+                    )}
+                    {link.showTrippingBadge && trippingActionCount > 0 && (
+                      <b className="role-sidebar-badge tripping" aria-label={`${trippingActionCount} property tripping proposals require action`}>
+                        {trippingActionCount > 99 ? "99+" : trippingActionCount}
                       </b>
                     )}
                   </NavLink>

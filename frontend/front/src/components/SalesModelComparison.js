@@ -3,12 +3,15 @@ import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YA
 import { forecastRows, forecastSummary, monthLabel, peso, salesValue } from "./salesForecastUtils";
 import "./SalesModelComparison.css";
 
+export const CONNECT_SALES_GAPS = true;
+
 export function ForecastTooltip({ active, payload }) {
   const row = payload?.[0]?.payload;
   if (!active || !row) return null;
   return <div className="sales-forecast-tooltip">
     <strong>{monthLabel(row.period)}</strong>
     {row.actual !== null && <p><span>Actual sales</span><b>{peso(row.actual)}</b></p>}
+    {row.actual !== null && row.isMonthToDate && <p><span>Period status</span><b>Actual month-to-date</b></p>}
     {row.actual !== null && row.data_source === "demonstration" && <p><span>Source</span><b>Demonstration data</b></p>}
     {row.actual !== null && row.data_source === "mixed" && <p><span>Source</span><b>Actual + demonstration data</b></p>}
     {row.random_forest !== null && <p><span>Random Forest forecast</span><b>{peso(row.random_forest)}</b></p>}
@@ -37,20 +40,21 @@ function SalesModelComparison({ predictions }) {
   const hasValues = rows.some((row) => row.actual !== null || row.random_forest !== null);
   const percent = difference === null ? "Unavailable" : `${difference > 0 ? "+" : ""}${difference.toFixed(2)}%`;
   const previous = rows.filter((row) => row.actual !== null).slice(-2)[0];
+  const scopeLabel = predictions?.scope?.label || "All Subdivisions (Company-Wide)";
   return (
     <section className="role-panel sales-model-comparison-panel sales-forecast-panel" aria-label="Random Forest sales forecast">
       <header className="sales-forecast-heading">
-        <div><p className="sales-forecast-eyebrow">Sales outlook</p><h2>Random Forest Sales Forecast</h2>
-          <p>Monthly total contract value, based on completed calendar months.</p></div>
+        <div><p className="sales-forecast-eyebrow">Sales outlook</p><h2>{scopeLabel} Sales Forecast</h2>
+          <p>Actual sales through the current month, followed by a six-month forecast.</p></div>
         <span className="sales-forecast-model">{comparison.selected_model_label || "Model unavailable"}</span>
       </header>
       <div className="sales-forecast-stats">
         <section className="sales-forecast-stat"><p>Latest actual sales</p><strong>{peso(latest?.actual)}</strong><span>{latest ? monthLabel(latest.period) : "No actual sales available"}</span></section>
-        <section className="sales-forecast-stat forecast"><p>Predicted next-month sales</p><strong>{peso(predicted)}</strong><span>{comparison.next_period ? monthLabel(comparison.next_period) : "Awaiting forecast"}</span></section>
+        <section className="sales-forecast-stat forecast"><p>First forecast month</p><strong>{peso(predicted)}</strong><span>{comparison.next_period ? monthLabel(comparison.next_period) : "Awaiting forecast"}</span></section>
         <section className="sales-forecast-stat"><p>Forecast difference</p><strong>{percent}</strong><span>{latest?.actual === 0 ? "Cannot calculate a percentage from a ₱0 baseline" : "Compared with the latest actual month"}</span></section>
       </div>
       <div className="sales-forecast-chart-card">
-        <div className="sales-forecast-chart-heading"><div><h3>Actual Sales vs Random Forest Forecast</h3><p>Total contract value · Philippine pesos</p></div>
+        <div className="sales-forecast-chart-heading"><div><h3>{scopeLabel}: Actual Sales vs Random Forest Forecast</h3><p>Total contract value · Philippine pesos</p></div>
           <div className="sales-forecast-legend" aria-label="Chart legend"><span><i className="actual" />Actual sales</span><span><i className="forecast" />Random Forest forecast</span></div>
         </div>
         {!hasValues ? <p className="sales-forecast-empty">No sales values available for this chart yet.</p> :
@@ -61,20 +65,20 @@ function SalesModelComparison({ predictions }) {
                 <XAxis dataKey="period" tickFormatter={monthLabel} minTickGap={30} interval="preserveStartEnd" padding={{ left: 12, right: 16 }} height={44} tickMargin={12} tick={{ fontSize: 12, fill: "#64748b" }} tickLine={false} axisLine={false} />
                 <YAxis tickFormatter={(value) => peso(value, true)} width={76} tickMargin={8} domain={[0, "auto"]} tick={{ fontSize: 12, fill: "#64748b" }} tickLine={false} axisLine={false} />
                 <Tooltip content={<ForecastTooltip />} filterNull={false} cursor={{ stroke: "#94a3b8", strokeDasharray: "4 4" }} />
-                <Line type="linear" dataKey="actual" name="Actual sales" stroke="#15803d" strokeWidth={2.5} dot={{ r: 3, fill: "#15803d", stroke: "#fff", strokeWidth: 1.5 }} activeDot={{ r: 5 }} connectNulls={false} isAnimationActive={false} />
-                <Line type="linear" dataKey="forecastLine" name="Random Forest forecast" stroke="#ea580c" strokeWidth={3} strokeDasharray="7 5" dot={<ForecastDot />} activeDot={<ForecastDot />} connectNulls={false} isAnimationActive={false} />
+                <Line type="linear" dataKey="actual" name="Actual sales" stroke="#15803d" strokeWidth={2.5} dot={{ r: 3, fill: "#15803d", stroke: "#fff", strokeWidth: 1.5 }} activeDot={{ r: 5 }} connectNulls={CONNECT_SALES_GAPS} isAnimationActive={false} />
+                <Line type="linear" dataKey="forecastLine" name="Random Forest forecast" stroke="#ea580c" strokeWidth={3} strokeDasharray="7 5" dot={<ForecastDot />} activeDot={<ForecastDot />} connectNulls={CONNECT_SALES_GAPS} isAnimationActive={false} />
               </LineChart>
             </ResponsiveContainer>
           </div>}
-        <p className="sales-forecast-data-note">{zeroMonths > 0 ? `${zeroMonths} completed month${zeroMonths === 1 ? " has" : "s have"} ₱0 recorded sales in the API, including months without recorded transactions. ` : ""}Missing values appear as gaps. The dashed segment starts at the previous actual month when available; only orange dots are forecasts.</p>
+        <p className="sales-forecast-data-note">{zeroMonths > 0 ? `${zeroMonths} completed month${zeroMonths === 1 ? " has" : "s have"} ₱0 recorded sales in the API, including months without recorded transactions. ` : ""}Missing values remain unavailable in the data while the lines connect the surrounding recorded points. The dashed segment starts at the latest actual month when available; only orange dots are forecasts.</p>
         <details className="sales-forecast-data"><summary>View monthly values</summary><div className="sales-forecast-table-wrap"><table><caption>Values supplied by the sales forecast API</caption>
           <thead><tr><th scope="col">Month</th><th scope="col">Actual sales</th><th scope="col">Data source</th><th scope="col">Forecast</th></tr></thead>
-          <tbody>{rows.map((row) => <tr key={row.period}><th scope="row">{monthLabel(row.period)}</th><td>{peso(row.actual)}</td><td>{row.actual === null ? "Not applicable" : row.data_source === "demonstration" ? "Demonstration" : row.data_source === "mixed" ? "Actual + demonstration" : "Actual"}</td><td>{peso(row.random_forest)}</td></tr>)}</tbody>
+          <tbody>{rows.map((row) => <tr key={row.period}><th scope="row">{monthLabel(row.period)}</th><td>{peso(row.actual)}</td><td>{row.actual === null ? "Not applicable" : row.data_source === "demonstration" ? "Demonstration" : row.data_source === "mixed" ? "Actual + demonstration" : row.isMonthToDate ? "Actual month-to-date" : "Actual"}</td><td>{peso(row.random_forest)}</td></tr>)}</tbody>
         </table></div></details>
       </div>
       <section className="sales-forecast-summary" aria-label="Sales forecast summary">
         <h3>Forecast Summary</h3>
-        <p className="sales-forecast-summary-lead">{predicted === null ? "A forecast is not available yet. Actual sales remain visible above." : `Random Forest projects ${peso(predicted)} in total contract value for ${monthLabel(comparison.next_period)}.`}</p>
+        <p className="sales-forecast-summary-lead">{predicted === null ? "A forecast is not available yet. Actual sales remain visible above." : `The six-month Random Forest outlook starts with ${peso(predicted)} in projected contract value for ${monthLabel(comparison.next_period)}.`}</p>
         <dl className="sales-forecast-validation"><div><dt>RMSE</dt><dd>{peso(metrics.rmse)}</dd></div><div><dt>MAE</dt><dd>{peso(metrics.mae)}</dd></div><div><dt>MAPE</dt><dd>{salesValue(metrics.mape) === null ? "Unavailable" : `${Number(metrics.mape).toFixed(2)}%`}</dd></div></dl>
         <p className="sales-forecast-data-note">{metrics.validation_points || 0} holdout months evaluated with walk-forward validation. Forecasts are estimates, not guaranteed sales.</p>
         <p>{predictions?.forecast_basis || "Forecasts require completed calendar months of sales data."}</p>

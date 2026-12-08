@@ -29,13 +29,22 @@ test("selecting a polygon never saves or moves it and pan mode cannot draw", asy
     expect(host.querySelectorAll("input[required]")).toHaveLength(0);
     expect(host.querySelector(".editor-form").textContent).not.toContain("Classification");
     expect(host.querySelector(".editor-form").textContent).not.toContain("Description");
+    const propertyTypes = host.querySelectorAll('input[name="property-type"]');
+    expect(propertyTypes).toHaveLength(2);
+    expect([...propertyTypes].map((input) => input.value)).toEqual(["vacant_lot", "house"]);
+    const street = host.querySelector('input[placeholder="Street name (optional)"]');
     const status = host.querySelector(".editor-form select");
     await act(async () => {
       status.value = "reserved";
       status.dispatchEvent(new Event("change", { bubbles: true }));
     });
+    await act(async () => propertyTypes[1].click());
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(street, "Acacia Street");
+      street.dispatchEvent(new Event("input", { bubbles: true }));
+    });
     await act(async () => host.querySelector("form").dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
-    expect(update).toHaveBeenCalledWith(1, { status: "reserved" });
+    expect(update).toHaveBeenCalledWith(1, { status: "reserved", property_type: "house", street: "Acacia Street" });
     await act(async () => host.querySelector("polygon").dispatchEvent(new MouseEvent("click", { bubbles: true })));
     await act(async () => [...host.querySelectorAll("button")].find((button) => button.textContent === "Pan Map").click());
     expect(host.querySelector("[data-pan]").dataset.pan).toBe("true");

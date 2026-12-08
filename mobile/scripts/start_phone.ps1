@@ -11,9 +11,10 @@ Write-Host 'Use this address in the app Connection settings if your network addr
 if ($profile.NetworkCategory -ne 'Private') {
     throw 'This network is Public. For your trusted hotspot/home Wi-Fi, select Private in Windows Settings, then run this command again.'
 }
-$rule = Get-NetFirewallRule -DisplayName 'Reservation Mobile API' -ErrorAction SilentlyContinue | Where-Object { $_.Enabled -eq 'True' -and $_.Action -eq 'Allow' }
+$rule = Get-NetFirewallRule -DisplayName 'Reservation Mobile API','CityFavor Local Django 8001' -ErrorAction SilentlyContinue | Where-Object { $_.Enabled -eq 'True' -and $_.Action -eq 'Allow' }
 if (-not $rule) { Write-Warning 'The mobile API firewall exception was not found. Phone access may be blocked.' }
-$python = Join-Path (Split-Path $mobileRoot -Parent) 'backend\venv\Scripts\python.exe'
+$python = Join-Path $mobileRoot '.local-venv\Scripts\python.exe'
+if (-not (Test-Path -LiteralPath $python)) { $python = Join-Path (Split-Path $mobileRoot -Parent) 'backend\venv\Scripts\python.exe' }
 if (-not (Test-Path -LiteralPath $python)) { throw 'The backend Python environment is missing.' }
 $node = (Get-Command node.exe -ErrorAction Stop).Source
 $expo = Join-Path $mobileRoot 'node_modules\expo\bin\cli'
@@ -43,5 +44,5 @@ if (-not $ready) { throw 'Mobile API did not become ready. Check .expo/mobile-ap
 $env:EXPO_PUBLIC_API_URL = "http://${phoneHost}:8001/api/"
 Write-Host "API ready. Keep the laptop connected. Phone server: $env:EXPO_PUBLIC_API_URL" -ForegroundColor Green
 Write-Host 'Scan the new Expo QR code. The mobile API stays running when Expo closes.'
-& $node $expo start --port 8082 --tunnel ngrok --clear
+& $node $expo start --go --port 8082 --tunnel ngrok
 exit $LASTEXITCODE

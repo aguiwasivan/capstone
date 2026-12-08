@@ -144,3 +144,25 @@ test('login allows slow authentication and uses a sign-in-specific timeout', asy
   await rejected;
   assert.equal(calls, 2);
 });
+
+test('release server lock rejects local overrides and never restores tokens from another server', () => {
+  const { loginServer, serverMatches } = require('../.test-build/client.js');
+  const deployed = 'https://cityfavor-backend.onrender.com/api/';
+  assert.equal(loginServer(deployed, deployed, true), deployed);
+  assert.throws(() => loginServer('http://192.168.1.21:8001/api/', deployed, true), /configured CityFavor server/);
+  assert.equal(loginServer('http://192.168.1.21:8001/api/', deployed, false), 'http://192.168.1.21:8001/api/');
+  assert.equal(serverMatches('http://192.168.1.21:8001/api/', deployed), false);
+  assert.equal(serverMatches(null, deployed), false);
+  assert.equal(serverMatches('invalid address', deployed), false);
+  assert.equal(serverMatches(deployed, deployed), true);
+});
+
+test('release and update channels ignore local environment URLs', () => {
+  const { apiConfiguration } = require('../.test-build/client.js');
+  const local = 'http://192.168.1.21:8001/api/';
+  const deployed = 'https://cityfavor-backend.onrender.com/api/';
+  assert.deepEqual(apiConfiguration(true, null, false, local), { locked: false, server: local });
+  for (const [development, channel, lock] of [[false, null, false], [true, 'preview', false], [true, 'production', false], [true, null, true]]) {
+    assert.deepEqual(apiConfiguration(development, channel, lock, local), { locked: true, server: deployed });
+  }
+});

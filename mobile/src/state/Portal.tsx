@@ -1,13 +1,14 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 import * as SecureStore from 'expo-secure-store';
-import { ApiClient, ApiError, normalizeServer } from '../lib/client';
+import * as Updates from 'expo-updates';
+import { ApiClient, ApiError, apiConfiguration, loginServer, normalizeServer, serverMatches } from '../lib/client';
 import { canReserve, canReview } from '../lib/properties';
 import type { Property, Snapshot, Tokens, User } from '../lib/types';
 import { PortalSync, REFRESH_INTERVAL_MS, type SyncGroup } from '../lib/sync';
 
-const empty: Snapshot = { properties: [], reservations: [], notices: [] };
-const defaultServer = process.env.EXPO_PUBLIC_API_URL || 'http://10.0.2.2:8001/api/';
+const empty: Snapshot = { properties: [], reservations: [], notices: [], trippings: [] };
+const { locked: releaseApiLocked, server: defaultServer } = apiConfiguration(__DEV__, Updates.channel, process.env.EXPO_PUBLIC_RELEASE_API_LOCK === 'true', process.env.EXPO_PUBLIC_API_URL);
 const Context = createContext<PortalValue | null>(null);
 type PortalValue = {
   user: User | null; booting: boolean; server: string; data: Snapshot; refreshing: boolean; syncing: boolean;
@@ -16,6 +17,7 @@ type PortalValue = {
   logout: () => Promise<void>; restore: () => Promise<void>; dismissStartupError: () => void;
   refresh: () => Promise<Snapshot>; loadGroups: (groups: SyncGroup[]) => Promise<Snapshot>; reserve: (property: Property) => Promise<void>;
   review: (id: number, action: 'approve' | 'decline') => Promise<void>;
+  updateTripping: (id: number, action: 'confirm' | 'decline', details?: Record<string, string>) => Promise<void>;
 };
 
 export function PortalProvider({ children }: { children: React.ReactNode }) {
@@ -57,9 +59,10 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
     try {
       const [url, saved] = await Promise.all([SecureStore.getItemAsync('portal.server'), SecureStore.getItemAsync('portal.tokens')]);
       setError('');
-      const normalized = normalizeServer(url || defaultServer);
+      const normalized = normalizeServer(releaseApiLocked ? defaultServer : (url || defaultServer));
+      const savedServerMatches = !releaseApiLocked || serverMatches(url, normalized);
       setServer(normalized);
-      if (saved) {
+      if (saved && savedServerMatches) {
         const api = makeClient(normalized);
         const tokens = JSON.parse(saved) as Tokens;
         if (!tokens.access || !tokens.refresh) throw new Error('Please sign in again.');
@@ -81,7 +84,7 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
   }, [restore]);
 
   const login = async (url: string, username: string, password: string) => {
-    const normalized = normalizeServer(url);
+    const normalized = loginServer(url, defaultServer, releaseApiLocked);
     const api = makeClient(normalized);
     // Bind saved tokens to their server before storing a successful login.
     await saveTokens(null);
@@ -147,8 +150,8 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
   };
   const reserve = async (property: Property) => perform(['inventory'], async (snapshot) => {
     const fresh = snapshot.properties.find((item) => item.key === property.key);
-    if (!fresh || !user || !canReserve(user.role, fresh)) throw new Error('This lot is no longer available for reservation.');
-    await client!.request('reservation-requests/', { method: 'POST', body: JSON.stringify({ lot_id: fresh.reservationId }) });
+    if (!fresh || !user || !canReserve(user.role, fresh)) throw new Error('This lot is no longer available for tripping.');
+    await client!.request('property-trippings/', { method: 'POST', body: JSON.stringify({ lot_id: fresh.reservationId }) });
   });
   const review = async (id: number, action: 'approve' | 'decline') => perform(['inventory', 'reservations'], async (snapshot) => {
     if (!user || !canReview(user.role)) throw new Error('Your role cannot review reservations.');
@@ -157,7 +160,13 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
     if (action === 'approve' && !['available', 'pending'].includes(reservation.lot.status)) throw new Error('This lot is no longer available for approval.');
     await client!.request(`reservation-requests/${id}/${action}/`, { method: 'POST' });
   });
-  return <Context.Provider value={{ user, booting, server, data, refreshing, syncing, busy, lastSync, error, startupError, startupMessage, syncReady, loading, loaded, groupErrors, login, logout, restore, dismissStartupError: () => setStartupError(''), refresh, loadGroups, reserve, review }}>{children}</Context.Provider>;
+  const updateTripping = async (id: number, action: 'confirm' | 'decline', details: Record<string, string> = {}) => perform(['trippings', 'notices'], async (snapshot) => {
+    if (!user || user.role !== 'client') throw new Error('Only clients can respond to a property tripping proposal.');
+    const schedule = snapshot.trippings.find((item) => item.id === id);
+    if (!schedule || schedule.status !== 'pending_confirmation') throw new Error('This property tripping schedule is no longer awaiting your response.');
+    await client!.request(`property-trippings/${id}/`, { method: 'PATCH', body: JSON.stringify({ action, ...details }) });
+  });
+  return <Context.Provider value={{ user, booting, server, data, refreshing, syncing, busy, lastSync, error, startupError, startupMessage, syncReady, loading, loaded, groupErrors, login, logout, restore, dismissStartupError: () => setStartupError(''), refresh, loadGroups, reserve, review, updateTripping }}>{children}</Context.Provider>;
 }
 export function usePortal() {
   const value = useContext(Context);

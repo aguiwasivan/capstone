@@ -26,6 +26,7 @@ export default function ReservationRequests({ reviewerRole = "Staff", canReview 
   const [requestToDecline, setRequestToDecline] = useState(null);
   const [agents, setAgents] = useState([]);
   const [assigning, setAssigning] = useState(null);
+  const [approving, setApproving] = useState(null);
 
   useEffect(() => {
     if (!canReview) return;
@@ -72,6 +73,7 @@ export default function ReservationRequests({ reviewerRole = "Staff", canReview 
 
   const approveRequest = async (request) => {
     setToast(null);
+    setApproving(request.id);
 
     try {
       const res = await api.post(`reservation-requests/${request.id}/approve/`);
@@ -80,8 +82,13 @@ export default function ReservationRequests({ reviewerRole = "Staff", canReview 
         prev.map((item) => (item.id === request.id ? res.data : item))
       );
       setToast({ type: "success", message: "Reservation approved. The lot is now reserved." });
-    } catch {
-      setToast({ type: "error", message: "Unable to approve this reservation. The lot may no longer be available." });
+    } catch (error) {
+      setToast({
+        type: "error",
+        message: error.response?.data?.detail || "Unable to approve this reservation. Please try again.",
+      });
+    } finally {
+      setApproving(null);
     }
   };
 
@@ -144,7 +151,7 @@ export default function ReservationRequests({ reviewerRole = "Staff", canReview 
                 </h2>
 
                 <p>
-                  {request.client_username || "A client"} requested {request.lot?.area || "-"} sqm on{" "}
+                  {request.client_full_name || request.client_username || "A client"} requested {request.lot?.area || "-"} sqm on{" "}
                   {request.created_at
                     ? new Date(request.created_at).toLocaleString()
                     : "unknown date"}.
@@ -180,6 +187,8 @@ export default function ReservationRequests({ reviewerRole = "Staff", canReview 
                       : "unknown date"}
                   </p>
                 )}
+                <p>Subdivision: {request.lot?.subdivision_name || "Not specified"}</p>
+                <p>Property price: {request.lot?.price || "Not set"}</p>
                 {canReview ? (
                   <label>
                     Assigned agent{" "}
@@ -202,9 +211,11 @@ export default function ReservationRequests({ reviewerRole = "Staff", canReview 
                     type="button"
                     className="request-accept-button"
                     onClick={() => approveRequest(request)}
-                    disabled={request.status !== "pending"}
+                    disabled={request.status !== "pending" || approving !== null}
                   >
-                    {request.status === "approved"
+                    {approving === request.id
+                      ? "Approving..."
+                      : request.status === "approved"
                       ? "Approved"
                       : "Accept Reservation"}
                   </button>

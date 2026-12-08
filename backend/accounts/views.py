@@ -1,37 +1,42 @@
 import base64
 import json
+import logging
 import math
 import mimetypes
 import os
 import re
 import uuid
 from collections import Counter, defaultdict
-from datetime import timedelta
+from datetime import datetime, timedelta
 from urllib.parse import quote
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 from django.conf import settings
+from django.core.paginator import EmptyPage, Paginator
 from django.db import connection
 from django.db import transaction
-from django.db.models import Count, Exists, OuterRef, Prefetch, Q, Sum, Subquery
-from django.db.models.functions import TruncMonth
+from django.db.models import Case, CharField, Count, Exists, IntegerField, OuterRef, Prefetch, Q, Sum, Subquery, Value, When, prefetch_related_objects
+from django.db.models.functions import Cast, TruncMonth
 from django.db.utils import ProgrammingError
 from django.utils import timezone
-from django.utils.dateparse import parse_date
+from django.utils.dateparse import parse_date, parse_time
 from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework import status
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework_simplejwt.tokens import RefreshToken
 
-from .models import LOCATION_ZONE_CHOICES, Blueprint, BlueprintLot, Lot, Notification, ReservationRequest, SaleTransaction, Subdivision, SystemParameter, User
+from .models import LOCATION_ZONE_CHOICES, Blueprint, BlueprintLot, BlueprintLotImage, Lot, Notification, PropertyTrippingHistory, PropertyTrippingSchedule, ReservationRequest, SaleTransaction, Subdivision, SystemParameter, User
 from .serializers import (
     BlueprintLotSerializer,
+    BlueprintLotImageSerializer,
     BlueprintSerializer,
+    AvailableLotSerializer,
     LoginSerializer,
     LotSerializer,
     NotificationSerializer,
+    PropertyTrippingScheduleSerializer,
     PasswordChangeSerializer,
     RegisterSerializer,
     ReservationRequestSerializer,
@@ -42,6 +47,9 @@ from .serializers import (
 )
 from sales.serializers import SaleTransactionSerializer
 from .analytics_sync import sync_blueprint_lot, sync_published_blueprint
+
+
+logger = logging.getLogger(__name__)
 from .location_demand import distribution_by_zone
 from .analytics_filters import validate_analytics_filters
 from .demand_prediction import capture_observations, readiness, train_model, model_predictions
@@ -1221,6 +1229,61 @@ class LotListView(APIView):
     permission_classes = []
 
     def get(self, request):
+        directory_request = request.query_params.get('available', '').lower() in {'1', 'true', 'yes'}
+        if directory_request:
+            lots = Lot.objects.filter(status='available').select_related('subdivision')
+            subdivision_id = request.query_params.get('subdivision_id')
+            if subdivision_id:
+                try:
+                    subdivision_id = int(subdivision_id)
+                except (TypeError, ValueError):
+                    return Response({'detail': 'Invalid subdivision_id.'}, status=status.HTTP_400_BAD_REQUEST)
+                if not Subdivision.objects.filter(pk=subdivision_id).exists():
+                    return Response({'detail': 'Subdivision not found.'}, status=status.HTTP_400_BAD_REQUEST)
+                lots = lots.filter(subdivision_id=subdivision_id)
+
+            search = request.query_params.get('search', '').strip()
+            if search:
+                normalized_search = re.sub(r'(?i)\b(block|lot|sqm|sq\.?\s*m\.?)', ' ', search)
+                normalized_search = re.sub(r'[^0-9A-Za-z.\-]+', '', normalized_search)
+                if normalized_search:
+                    lots = lots.annotate(
+                        lot_number_search=Cast('lot_number', output_field=CharField()),
+                        area_search=Cast('area', output_field=CharField()),
+                        price_search=Cast('price', output_field=CharField()),
+                    ).filter(
+                        Q(block__icontains=normalized_search)
+                        | Q(lot_number_search__icontains=normalized_search)
+                        | Q(area_search__icontains=normalized_search)
+                        | Q(price_search__icontains=normalized_search)
+                    )
+
+            lots = lots.order_by('subdivision__name', 'block', 'lot_number', 'id')
+            try:
+                page_number = max(1, int(request.query_params.get('page', 1)))
+                page_size = min(100, max(1, int(request.query_params.get('page_size', 25))))
+            except (TypeError, ValueError):
+                return Response({'detail': 'Invalid pagination parameters.'}, status=status.HTTP_400_BAD_REQUEST)
+
+            paginator = Paginator(lots, page_size)
+            try:
+                page = paginator.page(page_number)
+            except EmptyPage:
+                page = paginator.page(paginator.num_pages)
+            subdivisions = list(
+                Subdivision.objects.order_by('name').values('id', 'name')
+            )
+            return Response({
+                'count': paginator.count,
+                'page': page.number,
+                'page_size': page_size,
+                'total_pages': paginator.num_pages,
+                'next': page.next_page_number() if page.has_next() else None,
+                'previous': page.previous_page_number() if page.has_previous() else None,
+                'subdivisions': subdivisions,
+                'results': AvailableLotSerializer(page.object_list, many=True).data,
+            })
+
         approved_reservations = (
             ReservationRequest.objects
             .select_related('client', 'reviewed_by')
@@ -1277,7 +1340,7 @@ class LotListView(APIView):
                 confidence_score=float(item.get('confidence_score') or 0),
                 is_ai_detected=bool(item.get('is_ai_detected', True)),
             )
-            return Response(BlueprintLotSerializer(lot).data, status=status.HTTP_201_CREATED)
+            return Response(blueprint_lot_response_data(lot), status=status.HTTP_201_CREATED)
 
         return Response({'detail': 'Blueprint is required to create an interactive lot polygon.'}, status=status.HTTP_400_BAD_REQUEST)
 
@@ -1439,6 +1502,11 @@ class ReservationRequestListCreateView(APIView):
         if permission_error:
             return permission_error
 
+        return Response(
+            {'detail': 'Request a property tripping first. Reservations can only be submitted by the assigned agent after you accept the schedule.'},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
         serializer = ReservationRequestSerializer(data=request.data)
         uses_blueprint_lot = False
         if serializer.is_valid():
@@ -1509,7 +1577,7 @@ class ReservationAgentOptionsView(APIView):
     permission_classes = []
 
     def get(self, request):
-        error = require_reservation_reviewer(request)
+        error = require_authenticated(request)
         if error:
             return error
         return Response([{'id': user.id, 'name': user_display_name(user)}
@@ -1555,11 +1623,16 @@ class ReservationRequestApproveView(APIView):
 
         with transaction.atomic():
             try:
+                # Do not join the nullable subdivision while using FOR UPDATE.
+                # PostgreSQL cannot lock the nullable side of an outer join.
                 reservation_request = ReservationRequest.objects.select_for_update().select_related(
-                    'lot__subdivision', 'client',
+                    'lot', 'client',
                 ).get(pk=pk)
             except ReservationRequest.DoesNotExist:
                 return Response({'detail': 'Reservation request not found.'}, status=status.HTTP_404_NOT_FOUND)
+
+            if hasattr(reservation_request, 'tripping_schedule') and role_name(request) != 'broker':
+                return access_denied('Only brokers can review reservations created from an accepted property tripping.')
 
             if reservation_request.status == 'approved':
                 return Response(ReservationRequestSerializer(reservation_request).data)
@@ -1580,31 +1653,42 @@ class ReservationRequestApproveView(APIView):
                 status='pending',
             ).exclude(pk=reservation_request.pk).update(status='declined')
 
-            Notification.objects.get_or_create(
-                user=reservation_request.client,
-                reservation_request=reservation_request,
-                title='Reservation approved',
-                defaults={
-                    'message': f'Your reservation for {lot.block}, Lot {lot.lot_number} has been approved. This lot is now reserved for you.',
-                },
-            )
-
-            if role_name(request) == 'broker':
-                broker_name = user_display_name(request.user)
-                client_name = user_display_name(reservation_request.client)
-                subdivision_name = lot.subdivision.name if lot.subdivision else 'Unknown subdivision'
-                approved_at = timezone.localtime(approval_time).strftime('%b %d, %Y at %I:%M %p %Z')
-                message = (
-                    f'Broker {broker_name} approved the reservation of {client_name} for '
-                    f'{lot.block}, Lot {lot.lot_number} — {subdivision_name} on {approved_at}.'
-                )
-                for admin in User.objects.filter(role='admin', is_active=True):
+            try:
+                with transaction.atomic():
                     Notification.objects.get_or_create(
-                        user=admin,
+                        user=reservation_request.client,
                         reservation_request=reservation_request,
-                        title='Reservation Approved',
-                        defaults={'message': message},
+                        title='Reservation approved',
+                        defaults={
+                            'message': f'Your reservation for {lot.block}, Lot {lot.lot_number} has been approved. This lot is now reserved for you.',
+                        },
                     )
+                    if reservation_request.assigned_agent_id:
+                        Notification.objects.get_or_create(
+                            user=reservation_request.assigned_agent,
+                            reservation_request=reservation_request,
+                            title='Reservation approved',
+                            defaults={'message': f'The reservation for {lot.block}, Lot {lot.lot_number} has been approved.'},
+                        )
+
+                    if role_name(request) == 'broker':
+                        broker_name = user_display_name(request.user)
+                        client_name = user_display_name(reservation_request.client)
+                        subdivision_name = lot.subdivision.name if lot.subdivision else 'Unknown subdivision'
+                        approved_at = timezone.localtime(approval_time).strftime('%b %d, %Y at %I:%M %p %Z')
+                        message = (
+                            f'Broker {broker_name} approved the reservation of {client_name} for '
+                            f'{lot.block}, Lot {lot.lot_number} — {subdivision_name} on {approved_at}.'
+                        )
+                        for admin in User.objects.filter(role='admin', is_active=True):
+                            Notification.objects.get_or_create(
+                                user=admin,
+                                reservation_request=reservation_request,
+                                title='Reservation Approved',
+                                defaults={'message': message},
+                            )
+            except Exception:
+                logger.exception('Reservation %s was approved, but notifications could not be created.', pk)
 
         return Response(ReservationRequestSerializer(reservation_request).data)
 
@@ -1624,6 +1708,9 @@ class ReservationRequestDeclineView(APIView):
 
         if reservation_request.status in ['declined', 'rejected']:
             return Response(ReservationRequestSerializer(reservation_request).data)
+
+        if hasattr(reservation_request, 'tripping_schedule') and role_name(request) != 'broker':
+            return access_denied('Only brokers can review reservations created from an accepted property tripping.')
 
         reservation_request.status = 'declined'
         reservation_request.reviewed_by = request.user if request.user.is_authenticated else None
@@ -1648,6 +1735,13 @@ class ReservationRequestDeclineView(APIView):
             title='Reservation declined',
             message=f'Your reservation for {lot.block}, Lot {lot.lot_number} has been declined.',
         )
+        if reservation_request.assigned_agent_id:
+            Notification.objects.create(
+                user=reservation_request.assigned_agent,
+                reservation_request=reservation_request,
+                title='Reservation declined',
+                message=f'The reservation for {lot.block}, Lot {lot.lot_number} has been declined.',
+            )
 
         return Response(ReservationRequestSerializer(reservation_request).data)
 
@@ -1659,11 +1753,25 @@ class NotificationListView(APIView):
         auth_error = require_authenticated(request)
         if auth_error:
             return auth_error
-        notifications = Notification.objects.select_related('reservation_request')
+        notifications = Notification.objects.select_related(
+            'reservation_request__client', 'reservation_request__assigned_agent',
+            'reservation_request__reviewed_by', 'reservation_request__lot__subdivision',
+            'reservation_request__tripping_schedule',
+            'property_tripping__client', 'property_tripping__assigned_agent',
+            'property_tripping__lot__subdivision',
+        )
         notifications = notifications.filter(user=request.user)
         return Response(NotificationSerializer(notifications, many=True).data)
 
 
+class NotificationUnreadCountView(APIView):
+    permission_classes = []
+
+    def get(self, request):
+        auth_error = require_authenticated(request)
+        if auth_error:
+            return auth_error
+        return Response({'count': Notification.objects.filter(user=request.user, is_read=False).count()})
 class NotificationReadView(APIView):
     permission_classes = []
 
@@ -1671,7 +1779,13 @@ class NotificationReadView(APIView):
         auth_error = require_authenticated(request)
         if auth_error:
             return auth_error
-        notification = Notification.objects.filter(pk=pk, user=request.user).first()
+        notification = Notification.objects.select_related(
+            'reservation_request__client', 'reservation_request__assigned_agent',
+            'reservation_request__reviewed_by', 'reservation_request__lot__subdivision',
+            'reservation_request__tripping_schedule',
+            'property_tripping__client', 'property_tripping__assigned_agent',
+            'property_tripping__lot__subdivision',
+        ).filter(pk=pk, user=request.user).first()
         if not notification:
             return Response({'detail': 'Notification not found.'}, status=status.HTTP_404_NOT_FOUND)
         if not notification.is_read:
@@ -1680,6 +1794,454 @@ class NotificationReadView(APIView):
         return Response(NotificationSerializer(notification).data)
 
 
+def tripping_queryset_for(user):
+    rows = PropertyTrippingSchedule.objects.select_related(
+        'reservation__client', 'reservation__assigned_agent', 'reservation__reviewed_by',
+        'reservation__lot__subdivision', 'proposed_by',
+    ).prefetch_related('history__changed_by')
+    role = str(getattr(user, 'role', '') or '').lower()
+    if role == 'client':
+        return rows.filter(reservation__client=user)
+    if role == 'agent':
+        return rows.filter(reservation__assigned_agent=user)
+    if role == 'broker':
+        return rows.filter(reservation__reviewed_by=user)
+    if role in {'admin', 'manager'}:
+        return rows
+    return rows.none()
+
+
+def parse_tripping_appointment(data, require_location=True):
+    appointment_date = parse_date(str(data.get('proposed_date', '')))
+    appointment_time = parse_time(str(data.get('proposed_time', '')))
+    location = str(data.get('meeting_location', '')).strip()
+    if not appointment_date or not appointment_time:
+        return None, None, None, 'A valid proposed date and time are required.'
+    if require_location and not location:
+        return None, None, None, 'Meeting location is required.'
+    appointment = timezone.make_aware(datetime.combine(appointment_date, appointment_time), timezone.get_current_timezone())
+    if appointment <= timezone.now():
+        return None, None, None, 'Property tripping must be scheduled in the future.'
+    return appointment_date, appointment_time, location, None
+
+
+def record_tripping_history(schedule, action, user):
+    PropertyTrippingHistory.objects.create(
+        schedule=schedule, action=action, status=schedule.status,
+        proposed_date=schedule.proposed_date, proposed_time=schedule.proposed_time,
+        meeting_location=schedule.meeting_location, instructions=schedule.instructions,
+        preferred_date=schedule.preferred_date, preferred_time=schedule.preferred_time,
+        reschedule_reason=schedule.reschedule_reason, changed_by=user,
+    )
+
+
+def tripping_message(schedule, prefix):
+    reservation = schedule.reservation
+    lot = reservation.lot
+    client = user_display_name(reservation.client)
+    agent = user_display_name(reservation.assigned_agent)
+    subdivision = lot.subdivision.name if lot.subdivision else 'Unknown subdivision'
+    when = f"{schedule.proposed_date:%b %d, %Y} at {schedule.proposed_time.strftime('%I:%M %p')}"
+    return f'{prefix}: {client}, {subdivision}, {lot.block}, Lot {lot.lot_number}, {when}. Assigned agent: {agent}. Status: {schedule.get_status_display()}.'
+
+
+def notify_tripping(users, schedule, title, prefix):
+    message = tripping_message(schedule, prefix)
+    Notification.objects.bulk_create([
+        Notification(user=user, reservation_request=schedule.reservation, title=title, message=message)
+        for user in {candidate for candidate in users if candidate}
+    ])
+
+
+def existing_agent_for_tripping(client, lot):
+    """Reuse the most specific active persisted assignment; never choose randomly."""
+    conditions = Q(lot=lot)
+    if lot.subdivision_id:
+        conditions |= Q(lot__subdivision_id=lot.subdivision_id)
+    conditions |= Q(client=client)
+    priorities = Case(
+        When(lot=lot, then=Value(0)),
+        When(lot__subdivision_id=lot.subdivision_id, then=Value(1)),
+        When(client=client, then=Value(2)),
+        default=Value(3), output_field=IntegerField(),
+    )
+    tripping = (PropertyTrippingSchedule.objects
+        .filter(conditions, assigned_agent__role='agent', assigned_agent__is_active=True)
+        .annotate(assignment_priority=priorities)
+        .select_related('assigned_agent').order_by('assignment_priority', '-updated_at').first())
+    if tripping:
+        return tripping.assigned_agent
+    reservation = (ReservationRequest.objects
+        .filter(conditions, assigned_agent__role='agent', assigned_agent__is_active=True)
+        .annotate(assignment_priority=priorities)
+        .select_related('assigned_agent').order_by('assignment_priority', '-created_at').first())
+    return reservation.assigned_agent if reservation else None
+
+
+class PropertyTrippingListCreateView(APIView):
+    permission_classes = []
+
+    def get(self, request):
+        error = require_authenticated(request)
+        if error:
+            return error
+        rows = tripping_queryset_for(request.user)
+        if request.query_params.get('status'):
+            rows = rows.filter(status=request.query_params['status'])
+        if request.query_params.get('date'):
+            rows = rows.filter(proposed_date=request.query_params['date'])
+        if request.query_params.get('subdivision'):
+            rows = rows.filter(reservation__lot__subdivision_id=request.query_params['subdivision'])
+        if request.query_params.get('agent'):
+            rows = rows.filter(reservation__assigned_agent_id=request.query_params['agent'])
+        return Response(PropertyTrippingScheduleSerializer(rows, many=True).data)
+
+    def post(self, request):
+        error = require_role(request, ['agent'], 'Only an assigned agent can propose property tripping.')
+        if error:
+            return error
+        appointment_date, appointment_time, location, validation_error = parse_tripping_appointment(request.data)
+        if validation_error:
+            return Response({'detail': validation_error}, status=400)
+        with transaction.atomic():
+            # Lock only the reservation row. Joining nullable relations such as
+            # assigned_agent/reviewed_by here produces an outer join, which
+            # PostgreSQL cannot include in a FOR UPDATE query.
+            reservation = ReservationRequest.objects.select_for_update().filter(
+                pk=request.data.get('reservation'),
+            ).first()
+            if not reservation:
+                return Response({'detail': 'Reservation not found.'}, status=404)
+            if reservation.status != 'approved':
+                return Response({'detail': 'Only approved reservations can receive a property tripping schedule.'}, status=400)
+            if reservation.assigned_agent_id != request.user.id:
+                return access_denied('Only the assigned agent can propose this property tripping schedule.')
+            if PropertyTrippingSchedule.objects.filter(reservation=reservation).exists():
+                return Response({'detail': 'This reservation already has a property tripping schedule.'}, status=400)
+            schedule = PropertyTrippingSchedule.objects.create(
+                reservation=reservation, proposed_by=request.user, proposed_date=appointment_date,
+                proposed_time=appointment_time, meeting_location=location,
+                instructions=str(request.data.get('instructions', '')).strip(),
+            )
+            record_tripping_history(schedule, 'proposed', request.user)
+            notify_tripping([reservation.client], schedule, 'Property tripping proposed', 'A property tripping schedule needs your confirmation')
+        return Response(PropertyTrippingScheduleSerializer(schedule).data, status=201)
+
+
+class PropertyTrippingDetailView(APIView):
+    permission_classes = []
+
+    def patch(self, request, pk):
+        error = require_authenticated(request)
+        if error:
+            return error
+        action = str(request.data.get('action', '')).lower()
+        with transaction.atomic():
+            # Keep nullable related tables out of the FOR UPDATE statement.
+            # Their values are loaded lazily while the schedule row remains
+            # protected by this transaction.
+            schedule = PropertyTrippingSchedule.objects.select_for_update().filter(pk=pk).first()
+            if not schedule or not tripping_queryset_for(request.user).filter(pk=pk).exists():
+                return Response({'detail': 'Property tripping schedule not found.'}, status=404)
+            reservation = schedule.reservation
+            is_client = reservation.client_id == request.user.id
+            is_agent = reservation.assigned_agent_id == request.user.id
+            role = role_name(request)
+            if reservation.status != 'approved' and action != 'cancel':
+                return Response({'detail': 'Only an approved reservation can continue property tripping scheduling.'}, status=400)
+
+            if action == 'confirm':
+                if not is_client:
+                    return access_denied('Only the reservation client can confirm this schedule.')
+                if schedule.status != 'pending_confirmation':
+                    return Response({'detail': 'Only a pending schedule can be confirmed.'}, status=400)
+                schedule.status = 'confirmed'; schedule.confirmed_at = timezone.now()
+                schedule.save(update_fields=['status', 'confirmed_at', 'updated_at'])
+                record_tripping_history(schedule, action, request.user)
+                admins = User.objects.filter(role='admin', is_active=True)
+                notify_tripping([reservation.assigned_agent, reservation.reviewed_by, *admins], schedule, 'Property tripping confirmed', 'The client confirmed property tripping')
+            elif action == 'request_reschedule':
+                if not is_client:
+                    return access_denied('Only the reservation client can request rescheduling.')
+                if schedule.status not in {'pending_confirmation', 'confirmed'}:
+                    return Response({'detail': 'This schedule cannot be rescheduled in its current status.'}, status=400)
+                preferred_date = parse_date(str(request.data.get('preferred_date', '')))
+                preferred_time = parse_time(str(request.data.get('preferred_time', '')))
+                if not preferred_date or not preferred_time:
+                    return Response({'detail': 'A preferred alternative date and time are required.'}, status=400)
+                preferred = timezone.make_aware(datetime.combine(preferred_date, preferred_time), timezone.get_current_timezone())
+                if preferred <= timezone.now():
+                    return Response({'detail': 'Preferred schedule must be in the future.'}, status=400)
+                schedule.status = 'reschedule_requested'; schedule.preferred_date = preferred_date
+                schedule.preferred_time = preferred_time; schedule.reschedule_reason = str(request.data.get('reschedule_reason', '')).strip()
+                schedule.confirmed_at = None
+                schedule.save(update_fields=['status', 'preferred_date', 'preferred_time', 'reschedule_reason', 'confirmed_at', 'updated_at'])
+                record_tripping_history(schedule, action, request.user)
+                admins = User.objects.filter(role='admin', is_active=True)
+                notify_tripping([reservation.assigned_agent, *admins], schedule, 'Property tripping reschedule requested', 'The client requested a different property tripping schedule')
+            elif action == 'revise':
+                if not is_agent:
+                    return access_denied('Only the assigned agent can revise this schedule.')
+                if schedule.status != 'reschedule_requested':
+                    return Response({'detail': 'A revision requires a client reschedule request.'}, status=400)
+                appointment_date, appointment_time, location, validation_error = parse_tripping_appointment(request.data)
+                if validation_error:
+                    return Response({'detail': validation_error}, status=400)
+                schedule.proposed_date = appointment_date; schedule.proposed_time = appointment_time
+                schedule.meeting_location = location; schedule.instructions = str(request.data.get('instructions', '')).strip()
+                schedule.status = 'pending_confirmation'; schedule.preferred_date = None; schedule.preferred_time = None
+                schedule.reschedule_reason = ''; schedule.save()
+                record_tripping_history(schedule, action, request.user)
+                notify_tripping([reservation.client], schedule, 'Revised property tripping proposed', 'The assigned agent proposed a revised property tripping schedule')
+            elif action == 'complete':
+                if not is_agent:
+                    return access_denied('Only the assigned agent can complete this schedule.')
+                if schedule.status != 'confirmed':
+                    return Response({'detail': 'Only a confirmed schedule can be completed.'}, status=400)
+                appointment = timezone.make_aware(datetime.combine(schedule.proposed_date, schedule.proposed_time), timezone.get_current_timezone())
+                if appointment > timezone.now():
+                    return Response({'detail': 'A future property visit cannot be completed.'}, status=400)
+                schedule.status = 'completed'; schedule.completed_at = timezone.now()
+                schedule.save(update_fields=['status', 'completed_at', 'updated_at'])
+                record_tripping_history(schedule, action, request.user)
+            elif action == 'cancel':
+                if not (is_client or is_agent or role == 'admin'):
+                    return access_denied('You cannot cancel this property tripping schedule.')
+                if schedule.status in {'completed', 'cancelled'}:
+                    return Response({'detail': 'This schedule can no longer be cancelled.'}, status=400)
+                schedule.status = 'cancelled'; schedule.cancelled_at = timezone.now()
+                schedule.save(update_fields=['status', 'cancelled_at', 'updated_at'])
+                record_tripping_history(schedule, action, request.user)
+                notify_tripping([reservation.client, reservation.assigned_agent], schedule, 'Property tripping cancelled', 'The property tripping schedule was cancelled')
+            else:
+                return Response({'detail': 'Unsupported tripping schedule action.'}, status=400)
+        return Response(PropertyTrippingScheduleSerializer(schedule).data)
+
+
+# Workflow v2: a client requests a tripping before any reservation exists.
+def tripping_queryset_for(user):
+    rows = PropertyTrippingSchedule.objects.select_related(
+        'client', 'assigned_agent', 'lot__subdivision', 'reservation', 'proposed_by',
+    ).prefetch_related('history__changed_by')
+    role = str(getattr(user, 'role', '') or '').lower()
+    if role == 'client':
+        return rows.filter(client=user)
+    if role == 'agent':
+        return rows.filter(assigned_agent=user)
+    if role in {'admin', 'manager', 'broker'}:
+        return rows
+    return rows.none()
+
+
+def tripping_message(schedule, prefix):
+    lot = schedule.lot
+    subdivision = lot.subdivision.name if lot.subdivision else 'Unknown subdivision'
+    when = 'Awaiting an agent schedule'
+    if schedule.proposed_date and schedule.proposed_time:
+        when = f"{schedule.proposed_date:%b %d, %Y} at {schedule.proposed_time.strftime('%I:%M %p')}"
+    assigned_agent = user_display_name(schedule.assigned_agent) if schedule.assigned_agent_id else 'Pending assignment'
+    return (
+        f'{prefix}: {user_display_name(schedule.client)}, {subdivision}, {lot.block}, '
+        f'Lot {lot.lot_number}, {when}. Assigned agent: {assigned_agent}. '
+        f'Status: {schedule.get_status_display()}.'
+    )
+
+
+def notify_tripping(users, schedule, title, prefix):
+    message = tripping_message(schedule, prefix)
+    Notification.objects.bulk_create([
+        Notification(
+            user=user, property_tripping=schedule, reservation_request=schedule.reservation,
+            title=title, message=message,
+        ) for user in {candidate for candidate in users if candidate}
+    ])
+
+
+class PropertyTrippingListCreateView(APIView):
+    permission_classes = []
+
+    def get(self, request):
+        error = require_authenticated(request)
+        if error:
+            return error
+        rows = tripping_queryset_for(request.user)
+        if request.query_params.get('status'):
+            rows = rows.filter(status=request.query_params['status'])
+        if request.query_params.get('date'):
+            rows = rows.filter(proposed_date=request.query_params['date'])
+        if request.query_params.get('subdivision'):
+            rows = rows.filter(lot__subdivision_id=request.query_params['subdivision'])
+        if request.query_params.get('agent'):
+            rows = rows.filter(assigned_agent_id=request.query_params['agent'])
+        if request.query_params.get('count_only') == 'true':
+            return Response({'count': rows.count()})
+        return Response(PropertyTrippingScheduleSerializer(rows, many=True).data)
+
+    def post(self, request):
+        error = require_role(request, ['client'], 'Only clients can request a property tripping.')
+        if error:
+            return error
+        lot_id = request.data.get('lot_id')
+        # Canonical Lot IDs are integers, while map BlueprintLot IDs are UUIDs.
+        # Do not feed a UUID into the integer lookup before trying BlueprintLot.
+        try:
+            canonical_lot_id = int(lot_id)
+        except (TypeError, ValueError):
+            canonical_lot_id = None
+        lot = (Lot.objects.select_related('subdivision').filter(pk=canonical_lot_id).first()
+               if canonical_lot_id is not None else None)
+        if not lot:
+            try:
+                blueprint_lot = BlueprintLot.objects.select_related('blueprint').get(pk=lot_id)
+            except (BlueprintLot.DoesNotExist, TypeError, ValueError):
+                return Response({'detail': 'Property not found.'}, status=404)
+            if blueprint_lot.blueprint.status != 'published':
+                return Response({'detail': 'This property is not available for tripping yet.'}, status=400)
+            lot = blueprint_lot_to_reservation_lot(blueprint_lot)
+        if not lot or lot.status != 'available':
+            return Response({'detail': 'This property is not available.'}, status=400)
+        agent = existing_agent_for_tripping(request.user, lot)
+        existing = PropertyTrippingSchedule.objects.filter(
+            client=request.user, lot=lot,
+            status__in=['pending_assignment', 'requested', 'pending_confirmation', 'confirmed', 'declined'],
+        ).first()
+        if existing:
+            return Response(PropertyTrippingScheduleSerializer(existing).data, status=200)
+        schedule = PropertyTrippingSchedule.objects.create(
+            lot=lot, client=request.user, assigned_agent=agent,
+            status='requested' if agent else 'pending_assignment',
+        )
+        if agent:
+            notify_tripping([agent], schedule, 'New property tripping request', 'A client requested property tripping')
+        else:
+            reviewers = User.objects.filter(role__in=['admin', 'manager'], is_active=True)
+            notify_tripping(reviewers, schedule, 'Property tripping needs an agent', 'A new property tripping request is pending agent assignment')
+        return Response(PropertyTrippingScheduleSerializer(schedule).data, status=201)
+
+
+class PropertyTrippingDetailView(APIView):
+    permission_classes = []
+
+    def patch(self, request, pk):
+        error = require_authenticated(request)
+        if error:
+            return error
+        action = str(request.data.get('action', '')).lower()
+        with transaction.atomic():
+            schedule = PropertyTrippingSchedule.objects.select_for_update().filter(pk=pk).first()
+            if not schedule or not tripping_queryset_for(request.user).filter(pk=pk).exists():
+                return Response({'detail': 'Property tripping request not found.'}, status=404)
+            is_client = schedule.client_id == request.user.id
+            is_agent = schedule.assigned_agent_id == request.user.id
+
+            if action == 'assign_agent':
+                if role_name(request) not in {'admin', 'manager'}:
+                    return access_denied('Only administrators and managers can assign tripping agents.')
+                if schedule.status not in {'pending_assignment', 'requested', 'declined'} or schedule.reservation_id:
+                    return Response({'detail': 'This request can no longer be assigned or reassigned.'}, status=400)
+                agent = User.objects.filter(pk=request.data.get('assigned_agent'), role='agent', is_active=True).first()
+                if not agent:
+                    return Response({'detail': 'Select an active registered agent.'}, status=400)
+                previous_agent = schedule.assigned_agent
+                if previous_agent and previous_agent.id == agent.id:
+                    return Response(PropertyTrippingScheduleSerializer(schedule).data)
+                schedule.assigned_agent = agent
+                if schedule.status == 'pending_assignment':
+                    schedule.status = 'requested'
+                schedule.save(update_fields=['assigned_agent', 'status', 'updated_at'])
+                notify_tripping([agent], schedule, 'Property tripping assigned to you', 'An administrator or manager assigned a property tripping request')
+                if previous_agent:
+                    notify_tripping([previous_agent], schedule, 'Property tripping reassigned', 'A property tripping request was reassigned to another agent')
+            elif action in {'schedule', 'revise'}:
+                if not is_agent:
+                    return access_denied('Only the assigned agent can schedule this tripping.')
+                if schedule.status not in {'requested', 'declined'}:
+                    return Response({'detail': 'Only a new or declined request can be scheduled.'}, status=400)
+                appointment_date, appointment_time, location, validation_error = parse_tripping_appointment(request.data)
+                if validation_error:
+                    return Response({'detail': validation_error}, status=400)
+                schedule.proposed_date = appointment_date
+                schedule.proposed_time = appointment_time
+                schedule.meeting_location = location
+                schedule.instructions = str(request.data.get('instructions', '')).strip()
+                schedule.proposed_by = request.user
+                schedule.status = 'pending_confirmation'
+                schedule.confirmed_at = None
+                schedule.save()
+                record_tripping_history(schedule, 'schedule' if action == 'schedule' else 'revise', request.user)
+                notify_tripping([schedule.client], schedule, 'Property tripping scheduled', 'Your agent proposed a property tripping schedule')
+            elif action == 'confirm':
+                if not is_client:
+                    return access_denied('Only the requesting client can accept this schedule.')
+                if schedule.status != 'pending_confirmation':
+                    return Response({'detail': 'Only a pending schedule can be accepted.'}, status=400)
+                schedule.status = 'confirmed'
+                schedule.confirmed_at = timezone.now()
+                schedule.save(update_fields=['status', 'confirmed_at', 'updated_at'])
+                record_tripping_history(schedule, 'confirm', request.user)
+                notify_tripping([schedule.assigned_agent], schedule, 'Property tripping schedule accepted', 'The client accepted the proposed schedule')
+            elif action == 'decline':
+                if not is_client:
+                    return access_denied('Only the requesting client can decline this schedule.')
+                if schedule.status != 'pending_confirmation':
+                    return Response({'detail': 'Only a pending schedule can be declined.'}, status=400)
+                schedule.status = 'declined'
+                schedule.confirmed_at = None
+                schedule.reschedule_reason = str(request.data.get('reschedule_reason', '')).strip()
+                schedule.save(update_fields=['status', 'confirmed_at', 'reschedule_reason', 'updated_at'])
+                record_tripping_history(schedule, 'decline', request.user)
+                notify_tripping([schedule.assigned_agent], schedule, 'Property tripping schedule declined', 'The client declined the proposed schedule')
+            elif action == 'request_reservation':
+                if not is_agent:
+                    return access_denied('Only the assigned agent can request this reservation.')
+                if schedule.status != 'confirmed':
+                    return Response({'detail': 'The client must accept the tripping schedule before a reservation can be requested.'}, status=400)
+                if schedule.reservation_id:
+                    return Response({'detail': 'A reservation has already been requested for this tripping.'}, status=400)
+                lot = Lot.objects.select_for_update().get(pk=schedule.lot_id)
+                if lot.status != 'available':
+                    return Response({'detail': 'This property is no longer available.'}, status=400)
+                reservation = ReservationRequest.objects.create(
+                    lot=lot, client=schedule.client, assigned_agent=schedule.assigned_agent,
+                )
+                schedule.reservation = reservation
+                schedule.save(update_fields=['reservation', 'updated_at'])
+                lot.status = 'pending'
+                lot.save(update_fields=['status'])
+                sync_blueprint_lot_status(lot, 'pending')
+                brokers = User.objects.filter(role='broker', is_active=True)
+                details = (
+                    f'{user_display_name(schedule.assigned_agent)} requested a reservation for '
+                    f'{user_display_name(schedule.client)}: {lot.subdivision.name if lot.subdivision else "Unknown subdivision"}, '
+                    f'{lot.block}, Lot {lot.lot_number}, price {lot.price}.'
+                )
+                Notification.objects.bulk_create([
+                    Notification(user=broker, reservation_request=reservation, property_tripping=schedule,
+                                 title='Pending reservation request', message=details)
+                    for broker in brokers
+                ])
+            elif action == 'complete':
+                if not is_agent or schedule.status != 'confirmed':
+                    return Response({'detail': 'Only the assigned agent can complete an accepted tripping.'}, status=400)
+                appointment = timezone.make_aware(datetime.combine(schedule.proposed_date, schedule.proposed_time), timezone.get_current_timezone())
+                if appointment > timezone.now():
+                    return Response({'detail': 'A future property visit cannot be completed.'}, status=400)
+                schedule.status = 'completed'
+                schedule.completed_at = timezone.now()
+                schedule.save(update_fields=['status', 'completed_at', 'updated_at'])
+                record_tripping_history(schedule, 'complete', request.user)
+            elif action == 'cancel':
+                if not (is_client or is_agent or role_name(request) == 'admin'):
+                    return access_denied('You cannot cancel this property tripping request.')
+                if schedule.status in {'completed', 'cancelled'} or schedule.reservation_id:
+                    return Response({'detail': 'This request can no longer be cancelled.'}, status=400)
+                schedule.status = 'cancelled'
+                schedule.cancelled_at = timezone.now()
+                schedule.save(update_fields=['status', 'cancelled_at', 'updated_at'])
+                notify_tripping([schedule.client, schedule.assigned_agent], schedule, 'Property tripping cancelled', 'The property tripping request was cancelled')
+            else:
+                return Response({'detail': 'Unsupported property tripping action.'}, status=400)
+        return Response(PropertyTrippingScheduleSerializer(schedule).data)
 def parse_blueprint_data_url(blueprint_data):
     match = re.match(r'^data:(?P<mime>image/[^;]+);base64,(?P<data>.+)$', str(blueprint_data), re.DOTALL)
     if not match:
@@ -1790,6 +2352,27 @@ def upload_blueprint_to_supabase(image_bytes, mime_type, title):
     return public_url, storage_path
 
 
+def delete_supabase_object(storage_path):
+    if not storage_path:
+        return
+    supabase_url = str(os.getenv('SUPABASE_URL') or getattr(settings, 'SUPABASE_URL', '') or '').rstrip('/')
+    service_role_key = os.getenv('SUPABASE_SERVICE_ROLE_KEY') or getattr(settings, 'SUPABASE_SERVICE_ROLE_KEY', '') or ''
+    bucket = os.getenv('SUPABASE_STORAGE_BUCKET', getattr(settings, 'SUPABASE_STORAGE_BUCKET', 'blueprints') or 'blueprints')
+    if not supabase_url or not service_role_key:
+        raise ValueError('Supabase storage is not configured.')
+    request = Request(f'{supabase_url}/storage/v1/object/{bucket}/{quote(storage_path, safe="/")}', method='DELETE', headers={
+        'Authorization': f'Bearer {service_role_key}', 'apikey': service_role_key,
+    })
+    try:
+        with urlopen(request, timeout=45) as response:
+            if response.status >= 400:
+                raise SupabaseStorageError('Unable to delete property image.', f'Status {response.status}')
+    except HTTPError as error:
+        raise SupabaseStorageError('Unable to delete property image.', f'Status {error.code}')
+    except URLError as error:
+        raise SupabaseStorageError('Unable to delete property image.', str(error.reason))
+
+
 def create_blueprint_signed_url(storage_path):
     if not storage_path:
         return '', 'No Supabase storage path was saved for this blueprint.'
@@ -1870,15 +2453,55 @@ def is_supabase_bucket_public(bucket):
     return is_public
 
 
-def blueprint_response_data(blueprint):
-    data = BlueprintSerializer(blueprint).data
-    if is_uniform_grid_overlay(data.get('lots') or []):
+def property_image_response_data(image, bucket_is_public=None):
+    data = BlueprintLotImageSerializer(image).data
+    bucket = os.getenv('SUPABASE_STORAGE_BUCKET', getattr(settings, 'SUPABASE_STORAGE_BUCKET', 'blueprints') or 'blueprints')
+    if bucket_is_public is None:
+        bucket_is_public = is_supabase_bucket_public(bucket)
+    if bucket_is_public:
+        data['image_url'] = image.image_url
+        return data
+    signed_url, signed_error = create_blueprint_signed_url(image.storage_path)
+    data['image_url'] = signed_url
+    if signed_error:
+        data['image_load_error'] = signed_error
+    return data
+
+
+def blueprint_lot_response_data(lot, bucket_is_public=None):
+    data = BlueprintLotSerializer(lot).data
+    data['images'] = [property_image_response_data(image, bucket_is_public) for image in lot.images.all()]
+    return data
+
+
+def blueprint_lots_response_data(lots):
+    bucket = os.getenv('SUPABASE_STORAGE_BUCKET', getattr(settings, 'SUPABASE_STORAGE_BUCKET', 'blueprints') or 'blueprints')
+    bucket_is_public = is_supabase_bucket_public(bucket)
+    return [blueprint_lot_response_data(lot, bucket_is_public) for lot in lots]
+
+
+def blueprint_response_data(blueprint, include_lots=True):
+    if include_lots:
+        data = BlueprintSerializer(blueprint).data
+    else:
+        data = {
+            'id': blueprint.id, 'title': blueprint.title, 'name': blueprint.title,
+            'image_url': blueprint.image_url, 'display_url': blueprint.display_url,
+            'blueprint_data': blueprint.image_url, 'storage_path': blueprint.storage_path,
+            'status': blueprint.status, 'processing_status': blueprint.processing_status,
+            'created_at': blueprint.created_at, 'lots': [], 'blueprint_lots': [],
+        }
+    bucket = os.getenv('SUPABASE_STORAGE_BUCKET', getattr(settings, 'SUPABASE_STORAGE_BUCKET', 'blueprints') or 'blueprints')
+    bucket_is_public = is_supabase_bucket_public(bucket)
+    if include_lots:
+        data['lots'] = [blueprint_lot_response_data(lot, bucket_is_public) for lot in blueprint.lots.all()]
+        data['blueprint_lots'] = data['lots']
+    if include_lots and is_uniform_grid_overlay(data.get('lots') or []):
         data['lots'] = []
+        data['blueprint_lots'] = []
         data['detection_message'] = BLUEPRINT_DETECTION_ERROR
     public_url = data.get('image_url') or ''
     stored_display_url = data.get('display_url') or ''
-    bucket = os.getenv('SUPABASE_STORAGE_BUCKET', getattr(settings, 'SUPABASE_STORAGE_BUCKET', 'blueprints') or 'blueprints')
-    bucket_is_public = is_supabase_bucket_public(bucket)
     signed_url, signed_error = ('', '') if bucket_is_public else create_blueprint_signed_url(
         data.get('storage_path') or getattr(blueprint, 'storage_path', '')
     )
@@ -2698,7 +3321,30 @@ class BlueprintListView(APIView):
 
     def get(self, request):
         try:
-            blueprints = map_visible_blueprints(request).prefetch_related('lots')
+            compact = request.query_params.get('compact') == 'true'
+            blueprints = map_visible_blueprints(request)
+            if compact:
+                blueprints = blueprints.only(
+                    'id', 'title', 'image_url', 'display_url', 'storage_path',
+                    'status', 'processing_status', 'created_at',
+                )
+            else:
+                blueprints = list(blueprints.annotate(
+                    has_property_images=Exists(
+                        BlueprintLotImage.objects.filter(lot__blueprint_id=OuterRef('pk'))
+                    ),
+                ))
+                if any(blueprint.has_property_images for blueprint in blueprints):
+                    prefetch_related_objects(blueprints, 'lots__images')
+                else:
+                    prefetch_related_objects(blueprints, 'lots')
+                    for blueprint in blueprints:
+                        for lot in blueprint.lots.all():
+                            if not hasattr(lot, '_prefetched_objects_cache'):
+                                lot._prefetched_objects_cache = {}
+                            lot._prefetched_objects_cache['images'] = []
+            if compact:
+                return Response([blueprint_response_data(blueprint, include_lots=False) for blueprint in blueprints])
             return Response([blueprint_response_data(blueprint) for blueprint in blueprints])
         except ProgrammingError as error:
             if 'blueprints' in str(error).lower() and 'does not exist' in str(error).lower():
@@ -2782,7 +3428,7 @@ class BlueprintUploadView(APIView):
                     'detail': 'Database table "lots" does not exist. Run python manage.py migrate, then retry the upload.',
                 }, status=status.HTTP_503_SERVICE_UNAVAILABLE)
             raise
-        blueprint = Blueprint.objects.prefetch_related('lots').get(pk=blueprint.pk)
+        blueprint = Blueprint.objects.prefetch_related('lots__images').get(pk=blueprint.pk)
         response_data = blueprint_response_data(blueprint)
         if not saved_lots:
             response_data['detection_message'] = BLUEPRINT_DETECTION_ERROR
@@ -2815,7 +3461,7 @@ class BlueprintProcessView(APIView):
                 return Response({'detail': 'Unable to read blueprint image for processing.'}, status=status.HTTP_400_BAD_REQUEST)
 
         saved_lots = process_blueprint_detection(blueprint, image_bytes, blueprint_data)
-        blueprint = Blueprint.objects.prefetch_related('lots').get(pk=blueprint.pk)
+        blueprint = Blueprint.objects.prefetch_related('lots__images').get(pk=blueprint.pk)
         response_data = blueprint_response_data(blueprint)
         if not saved_lots:
             response_data['detection_message'] = BLUEPRINT_DETECTION_ERROR
@@ -2831,7 +3477,7 @@ class BlueprintPublishView(APIView):
             return permission_error
 
         try:
-            blueprint = Blueprint.objects.prefetch_related('lots').get(pk=pk)
+            blueprint = Blueprint.objects.prefetch_related('lots__images').get(pk=pk)
         except Blueprint.DoesNotExist:
             return Response({'detail': 'Blueprint not found.'}, status=status.HTTP_404_NOT_FOUND)
 
@@ -2851,7 +3497,7 @@ class BlueprintDetailView(APIView):
 
     def get(self, request, pk):
         try:
-            blueprint = Blueprint.objects.prefetch_related('lots').get(pk=pk)
+            blueprint = Blueprint.objects.prefetch_related('lots__images').get(pk=pk)
         except Blueprint.DoesNotExist:
             return Response({'detail': 'Blueprint not found.'}, status=status.HTTP_404_NOT_FOUND)
 
@@ -2880,10 +3526,10 @@ class BlueprintLotsListView(APIView):
         except Blueprint.DoesNotExist:
             return Response({'detail': 'Blueprint not found.'}, status=status.HTTP_404_NOT_FOUND)
 
-        lots = BlueprintLot.objects.filter(blueprint=blueprint)
+        lots = BlueprintLot.objects.filter(blueprint=blueprint).prefetch_related('images')
         if blueprint.status != 'published' and role_name(request) != 'admin':
             return Response({'detail': 'Blueprint is not published yet.'}, status=status.HTTP_403_FORBIDDEN)
-        return Response(BlueprintLotSerializer(lots, many=True).data)
+        return Response(blueprint_lots_response_data(lots))
 
     @transaction.atomic
     def patch(self, request, pk):
@@ -2920,7 +3566,7 @@ class BlueprintLotsListView(APIView):
             return key
 
         pending = []
-        allowed = {'lot_number', 'block_number', 'category', 'model', 'description', 'location_zone',
+        allowed = {'lot_number', 'block_number', 'category', 'model', 'description', 'location_zone', 'street', 'property_type',
                    'location_url', 'status', 'area_sqm', 'size', 'frontage', 'depth', 'price',
                    'coordinates', 'polygon_coordinates'}
         for items, creating in ((updates, False), (creates, True)):
@@ -3059,7 +3705,7 @@ class BlueprintLotsListView(APIView):
             if inventory and inventory.status != lot.status:
                 lot.status = inventory.status
                 lot.save(update_fields=['status'])
-        return Response(BlueprintLotSerializer(blueprint.lots.all(), many=True).data)
+        return Response(blueprint_lots_response_data(blueprint.lots.prefetch_related('images').all()))
 
     def post(self, request, pk):
         permission_error = require_admin(request)
@@ -3085,7 +3731,7 @@ class BlueprintLotsListView(APIView):
         if blueprint.status == 'published':
             blueprint.status = 'review'
             blueprint.save(update_fields=['status'])
-        return Response(BlueprintLotSerializer(lot).data, status=status.HTTP_201_CREATED)
+        return Response(blueprint_lot_response_data(lot), status=status.HTTP_201_CREATED)
 
 
 class BlueprintLotDetailView(APIView):
@@ -3118,6 +3764,8 @@ class BlueprintLotDetailView(APIView):
             'model': 'model',
             'location_url': 'location_url',
             'location_zone': 'location_zone',
+            'street': 'street',
+            'property_type': 'property_type',
             'location': 'location_url',
             'area_sqm': 'area_sqm',
             'confidence_score': 'confidence_score',
@@ -3142,7 +3790,7 @@ class BlueprintLotDetailView(APIView):
             if inventory and inventory.status != lot.status:
                 lot.status = inventory.status
                 lot.save(update_fields=['status'])
-        return Response(BlueprintLotSerializer(lot).data)
+        return Response(blueprint_lot_response_data(lot))
 
     def put(self, request, pk):
         return self.patch(request, pk)
@@ -3158,6 +3806,70 @@ class BlueprintLotDetailView(APIView):
             return Response({'detail': 'Lot not found.'}, status=status.HTTP_404_NOT_FOUND)
 
         lot.delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class BlueprintLotImageView(APIView):
+    permission_classes = []
+    parser_classes = [MultiPartParser, FormParser]
+    allowed_types = {'image/jpeg', 'image/png', 'image/webp'}
+    max_file_size = 8 * 1024 * 1024
+
+    def post(self, request, pk):
+        permission_error = require_admin(request)
+        if permission_error:
+            return permission_error
+        try:
+            lot = BlueprintLot.objects.get(pk=pk)
+        except BlueprintLot.DoesNotExist:
+            return Response({'detail': 'Lot not found.'}, status=status.HTTP_404_NOT_FOUND)
+        uploads = request.FILES.getlist('images')
+        if not uploads:
+            return Response({'detail': 'Select at least one property image.'}, status=status.HTTP_400_BAD_REQUEST)
+        if len(uploads) > 10:
+            return Response({'detail': 'Upload no more than 10 images at a time.'}, status=status.HTTP_400_BAD_REQUEST)
+        for upload in uploads:
+            mime_type = upload.content_type or mimetypes.guess_type(upload.name)[0] or ''
+            if mime_type not in self.allowed_types:
+                return Response({'detail': f'{upload.name} is not a supported JPG, PNG, or WEBP image.'}, status=status.HTTP_400_BAD_REQUEST)
+            if upload.size > self.max_file_size:
+                return Response({'detail': f'{upload.name} exceeds the 8 MB image limit.'}, status=status.HTTP_400_BAD_REQUEST)
+        created, uploaded_paths = [], []
+        try:
+            for upload in uploads:
+                mime_type = upload.content_type or mimetypes.guess_type(upload.name)[0]
+                image_url, storage_path = upload_blueprint_to_supabase(upload.read(), mime_type, f'property-{lot.pk}')
+                uploaded_paths.append(storage_path)
+                created.append(BlueprintLotImage.objects.create(lot=lot, storage_path=storage_path, image_url=image_url))
+        except (ValueError, SupabaseStorageError) as error:
+            BlueprintLotImage.objects.filter(pk__in=[image.pk for image in created]).delete()
+            for storage_path in uploaded_paths:
+                try:
+                    delete_supabase_object(storage_path)
+                except Exception:
+                    pass
+            return Response({'detail': str(error), 'error': getattr(error, 'details', '')}, status=status.HTTP_502_BAD_GATEWAY)
+        bucket = os.getenv('SUPABASE_STORAGE_BUCKET', getattr(settings, 'SUPABASE_STORAGE_BUCKET', 'blueprints') or 'blueprints')
+        bucket_is_public = is_supabase_bucket_public(bucket)
+        return Response([property_image_response_data(image, bucket_is_public) for image in created], status=status.HTTP_201_CREATED)
+
+
+class BlueprintLotImageDetailView(APIView):
+    permission_classes = []
+
+    def delete(self, request, pk, image_pk):
+        permission_error = require_admin(request)
+        if permission_error:
+            return permission_error
+        try:
+            image = BlueprintLotImage.objects.get(pk=image_pk, lot_id=pk)
+        except BlueprintLotImage.DoesNotExist:
+            return Response({'detail': 'Property image not found.'}, status=status.HTTP_404_NOT_FOUND)
+        try:
+            delete_supabase_object(image.storage_path)
+        except (ValueError, SupabaseStorageError) as error:
+            return Response({'detail': str(error), 'error': getattr(error, 'details', '')}, status=status.HTTP_502_BAD_GATEWAY)
+        image.delete()
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 

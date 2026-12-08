@@ -6,7 +6,7 @@ from time import perf_counter
 from unittest.mock import patch
 
 from django.db import connection
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.test.utils import CaptureQueriesContext
 from rest_framework.test import APIClient
 
@@ -14,6 +14,7 @@ from accounts.models import Lot, ReservationRequest, SaleTransaction, Subdivisio
 from sales.views import _cached_random_forest_predict_value
 
 
+@override_settings(SECURE_SSL_REDIRECT=False)
 class AnalyticsPerformanceTests(TestCase):
     @classmethod
     def setUpTestData(cls):

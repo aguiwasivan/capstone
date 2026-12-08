@@ -1,7 +1,28 @@
-import { useRef, useState } from "react";
+import { memo, useMemo, useRef, useState } from "react";
 import { TransformComponent, TransformWrapper } from "react-zoom-pan-pinch";
 import { lotStatusClass, polygonPoints } from "./lotBlueprintUtils";
 import "./LotBlueprint.css";
+
+const polygonCenter = (coordinates = []) => {
+  if (!coordinates.length) return [0, 0];
+  return [
+    coordinates.reduce((sum, point) => sum + Number(point[0] || 0), 0) / coordinates.length,
+    coordinates.reduce((sum, point) => sum + Number(point[1] || 0), 0) / coordinates.length,
+  ];
+};
+
+const LotPolygon = memo(function LotPolygon({ lot, isSelected, showLabels, showSqm, onSelectLot, pointerStart }) {
+  const statusClass = lotStatusClass(lot.status);
+  const [labelX, labelY] = polygonCenter(lot.coordinates);
+  return <g>
+    <polygon className={`lot-polygon ${statusClass} ${isSelected ? "selected" : ""}`} points={polygonPoints(lot.coordinates)} tabIndex="0" role="button" aria-label={`Block ${lot.block_number}, Lot ${lot.lot_number}, ${lot.status}`}
+      onClick={(event) => { event.stopPropagation(); if (pointerStart.current && Math.hypot(event.clientX - pointerStart.current[0], event.clientY - pointerStart.current[1]) > 4) return; onSelectLot(lot); }}
+      onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); onSelectLot(lot); } }}>
+      <title>{`Block ${lot.block_number} | Lot ${lot.lot_number} | ${lot.status}`}</title>
+    </polygon>
+    {(showLabels || showSqm) && <text className="lot-map-label" x={labelX} y={labelY} textAnchor="middle">{showLabels && `L${lot.lot_number || "-"}`}{showLabels && showSqm ? " | " : ""}{showSqm && `${Number(lot.area_sqm || 0).toLocaleString()} sqm`}</text>}
+  </g>;
+});
 
 export default function BlueprintViewer({
   blueprint,
@@ -23,15 +44,7 @@ export default function BlueprintViewer({
   const width = blueprint?.width || 1000;
   const height = blueprint?.height || 650;
   const imageUrl = blueprint?.image_url || blueprint?.display_url || blueprint?.blueprint_data || "";
-  const visibleLots = showOpenSpaces ? lots : lots.filter((lot) => lotStatusClass(lot.status) !== "open-space");
-
-  const polygonCenter = (coordinates = []) => {
-    if (!coordinates.length) return [0, 0];
-    return [
-      coordinates.reduce((sum, point) => sum + Number(point[0] || 0), 0) / coordinates.length,
-      coordinates.reduce((sum, point) => sum + Number(point[1] || 0), 0) / coordinates.length,
-    ];
-  };
+  const visibleLots = useMemo(() => showOpenSpaces ? lots : lots.filter((lot) => lotStatusClass(lot.status) !== "open-space"), [lots, showOpenSpaces]);
 
   const enterFullscreen = () => {
     const element = viewerRef.current;
@@ -102,43 +115,7 @@ export default function BlueprintViewer({
                   aria-label="Clickable lot map"
                   onPointerDown={(event) => { pointerStart.current = [event.clientX, event.clientY]; }}
                 >
-                  {visibleLots.map((lot) => {
-                    const statusClass = lotStatusClass(lot.status);
-                    const isSelected = selectedLot?.id === lot.id;
-                    const [labelX, labelY] = polygonCenter(lot.coordinates);
-
-                    return (
-                      <g key={lot.id}>
-                        <polygon
-                          className={`lot-polygon ${statusClass} ${isSelected ? "selected" : ""}`}
-                          points={polygonPoints(lot.coordinates)}
-                          tabIndex="0"
-                          role="button"
-                          aria-label={`Block ${lot.block_number}, Lot ${lot.lot_number}, ${lot.status}`}
-                          onClick={(event) => {
-                            event.stopPropagation();
-                            if (pointerStart.current && Math.hypot(event.clientX - pointerStart.current[0], event.clientY - pointerStart.current[1]) > 4) return;
-                            onSelectLot(lot);
-                          }}
-                          onKeyDown={(event) => {
-                            if (event.key === "Enter" || event.key === " ") {
-                              event.preventDefault();
-                              onSelectLot(lot);
-                            }
-                          }}
-                        >
-                          <title>{`Block ${lot.block_number} | Lot ${lot.lot_number} | ${lot.status}`}</title>
-                        </polygon>
-                        {(showLabels || showSqm) && (
-                          <text className="lot-map-label" x={labelX} y={labelY} textAnchor="middle">
-                            {showLabels && `L${lot.lot_number || "-"}`}
-                            {showLabels && showSqm ? " | " : ""}
-                            {showSqm && `${Number(lot.area_sqm || 0).toLocaleString()} sqm`}
-                          </text>
-                        )}
-                      </g>
-                    );
-                  })}
+                  {visibleLots.map((lot) => <LotPolygon key={lot.id} lot={lot} isSelected={selectedLot?.id === lot.id} showLabels={showLabels} showSqm={showSqm} onSelectLot={onSelectLot} pointerStart={pointerStart} />)}
                 </svg>
                 {children}
               </div>

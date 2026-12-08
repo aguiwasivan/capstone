@@ -12,6 +12,19 @@ export function normalizeServer(value: string): string {
   const path = url.pathname.replace(/\/+$/, '');
   return `${url.origin}${path.endsWith('/api') ? path : `${path}/api`}/`;
 }
+export function apiConfiguration(development: boolean, channel: string | null, releaseLock: boolean, localUrl?: string) {
+  const locked = !development || channel === 'preview' || channel === 'production' || releaseLock;
+  return { locked, server: locked ? 'https://cityfavor-backend.onrender.com/api/' : (localUrl || 'http://10.0.2.2:8001/api/') };
+}
+export function serverMatches(value: string | null, expected: string): boolean {
+  if (!value) return false;
+  try { return normalizeServer(value) === normalizeServer(expected); } catch { return false; }
+}
+export function loginServer(value: string, configured: string, locked: boolean): string {
+  const normalized = normalizeServer(value);
+  if (locked && normalized !== normalizeServer(configured)) throw new ApiError('This build uses the configured CityFavor server.');
+  return normalized;
+}
 function errorDetail(data: unknown): string {
   if (typeof data === 'string') return data.startsWith('<') ? 'The server returned an unexpected response.' : data;
   if (Array.isArray(data)) return data.map(errorDetail).join(' ');

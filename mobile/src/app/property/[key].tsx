@@ -14,7 +14,7 @@ export default function PropertyDetails() {
   const submit = () => Alert.alert('Request this lot?', `${property.title}${property.block ? `, Block ${property.block}` : ''} in ${property.subdivision}. Your request will be sent to staff for approval.`, [
     { text: 'Not now', style: 'cancel' },
     { text: 'Submit request', onPress: () => { void portal.reserve(property).then(() => {
-      Alert.alert('Request submitted', 'You can follow its status in Reservations.'); router.replace('/(tabs)/reservations');
+      Alert.alert('Tripping requested', 'You can follow its assignment and schedule in Reservations.'); router.replace('/(tabs)/reservations');
     }).catch((error: Error) => Alert.alert('Reservation not confirmed', `${error.message}\nCheck Reservations before trying again.`)); } },
   ]);
   return <SafeAreaView style={styles.page}><SyncStatus /><ScrollView contentContainerStyle={styles.content}>
@@ -22,7 +22,7 @@ export default function PropertyDetails() {
     <View style={{ marginTop: 16 }}><Heading eyebrow={property.subdivision.toUpperCase()} title={property.title} description={property.block ? `Block ${property.block}` : 'Block number not recorded'} /></View>
     <View style={styles.card}><Badge status={property.status} /><Text style={[styles.title, { fontSize: 22 }]}>{property.price > 0 ? money(property.price) : 'Price on request'}</Text><Text style={styles.body}>{Number.isFinite(property.area) && property.area > 0 ? `${property.area} square metres` : 'Contact staff for the lot area.'}</Text><Text style={styles.small}>Availability is checked again when you submit your request.</Text></View>
     {property.needsReview && <Text style={[styles.error, { marginBottom: 15 }]}>This map has an incomplete or duplicate lot identifier. Ask staff to confirm its block and lot number before reserving.</Text>}
-    {portal.user.role === 'client' ? <Button label={portal.busy ? 'Checking availability...' : 'Request reservation'} disabled={portal.busy || !!portal.error || !canReserve(portal.user.role, property)} onPress={submit} /> : <Text style={styles.body}>Clients submit reservation requests. Authorized staff can review them in the Reservations tab.</Text>}
+    {portal.user.role === 'client' ? <Button label={portal.busy ? 'Checking availability...' : 'Request for Tripping'} disabled={portal.busy || !!portal.error || !canReserve(portal.user.role, property)} onPress={submit} /> : <Text style={styles.body}>Clients submit property tripping requests. Assigned agents manage schedules in the Reservations tab.</Text>}
     {!!property.location && /^https?:\/\//i.test(property.location) && <View style={{ marginTop: 12 }}><Button secondary label="Open location" onPress={() => void Linking.openURL(property.location!).catch(() => Alert.alert('Location unavailable', 'Unable to open this location.'))} /></View>}
   </ScrollView></SafeAreaView>;
 }

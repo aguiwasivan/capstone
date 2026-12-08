@@ -1,4 +1,4 @@
-import { useContext, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Eye, FilePlus2, PencilLine, Send, Trash2 } from "lucide-react";
 import api from "../../api";
 import { AuthContext } from "../../context/AuthContext";
@@ -14,6 +14,9 @@ import BlueprintEditor from "./BlueprintEditor";
 import BlueprintViewer from "./BlueprintViewer";
 import LotDetailsPanel from "./LotDetailsPanel";
 import LotFilterBar from "./LotFilterBar";
+import LotDetailsModal from "./LotDetailsModal";
+import AdminLotEditModal from "./AdminLotEditModal";
+import AvailableLotsDirectory from "./AvailableLotsDirectory";
 import {
   canManageLots,
   coordinatesToApiPoints,
@@ -92,6 +95,7 @@ function formatPeso(value) {
 export default function InteractiveBlueprint({ mode = "auto" }) {
   const refreshVersion = useAnalyticsRefresh();
   const viewports = useRef({});
+  const loadedLotVersions = useRef(new Map());
   const { user } = useContext(AuthContext);
   const role = user?.role || "agent";
   const isAdminMode = mode === "admin" || (mode === "auto" && canManageLots(role));
@@ -120,6 +124,8 @@ export default function InteractiveBlueprint({ mode = "auto" }) {
   const uploadInFlight = useRef(false);
   const [requestMessage, setRequestMessage] = useState("");
   const [recentLots, setRecentLots] = useState([]);
+  const [modalLotId, setModalLotId] = useState(null);
+  const [adminEditLotId, setAdminEditLotId] = useState(null);
 
   const selectedBlueprint = useMemo(
     () => blueprints.find((blueprint) => String(blueprint.id) === String(selectedBlueprintId)) || blueprints[0] || null,
@@ -167,7 +173,7 @@ export default function InteractiveBlueprint({ mode = "auto" }) {
     const currentLots = editor.current ? editor.current.flush() : lots;
     if (!currentLots) return;
     const original = baseline.current || [];
-    const fields = ["lot_number", "block_number", "category", "location_zone", "status", "description", "area_sqm", "price", "location_url", "coordinates"];
+    const fields = ["lot_number", "block_number", "category", "location_zone", "status", "description", "area_sqm", "price", "location_url", "street", "property_type", "coordinates"];
     const updates = [], creates = [];
     for (const lot of currentLots) {
       const previous = original.find((item) => item.id === lot.id);
@@ -232,14 +238,15 @@ export default function InteractiveBlueprint({ mode = "auto" }) {
     ];
   }, [lots]);
 
-  const selectLot = (lot) => {
+  const selectLot = useCallback((lot) => {
     setSelectedLot(lot);
     if (!lot) return;
+    if (!isAdminMode && role === "client" && lot.status !== "open_space") setModalLotId(lot.id);
     setRecentLots((current) => [
       lot,
       ...current.filter((item) => item.id !== lot.id),
     ].slice(0, 6));
-  };
+  }, [isAdminMode, role]);
 
   const setCurrentLots = (nextLots) => {
     setLotsByBlueprint((current) => ({
@@ -292,6 +299,7 @@ export default function InteractiveBlueprint({ mode = "auto" }) {
 
   useEffect(() => {
     if (!selectedBlueprint?.id || isEditMode) return;
+    if (loadedLotVersions.current.get(selectedBlueprint.id) === refreshVersion) return;
 
     let isMounted = true;
 
@@ -305,6 +313,7 @@ export default function InteractiveBlueprint({ mode = "auto" }) {
           ...current,
           [selectedBlueprint.id]: response.data.map((lot) => normalizeLot(lot, selectedBlueprint)),
         }));
+        loadedLotVersions.current.set(selectedBlueprint.id, refreshVersion);
       } catch {
         if (isMounted) {
           setLotsError("Unable to refresh lot records. Displayed map data may be outdated.");
@@ -322,7 +331,7 @@ export default function InteractiveBlueprint({ mode = "auto" }) {
     return () => {
       isMounted = false;
     };
-  }, [selectedBlueprint, isEditMode]);
+  }, [selectedBlueprint?.id, selectedBlueprint, isEditMode, refreshVersion]);
 
   const handleImageSelected = async (file) => {
     if (uploadInFlight.current) return;
@@ -407,7 +416,7 @@ export default function InteractiveBlueprint({ mode = "auto" }) {
   };
 
   const saveLot = (payload) => {
-    const lot = { ...normalizeLot(payload, selectedBlueprint), coordinates: payload.coordinates, id: crypto.randomUUID() };
+    const lot = { ...normalizeLot(payload, selectedBlueprint), coordinates: payload.coordinates, id: crypto.randomUUID(), is_local: true };
     setLotsByBlueprint((current) => ({ ...current, [selectedBlueprint.id]: [...(current[selectedBlueprint.id] || []), lot] }));
     selectLot(lot);
     return lot;
@@ -415,6 +424,12 @@ export default function InteractiveBlueprint({ mode = "auto" }) {
 
   const updateLot = (lotId, payload) => {
     setLotsByBlueprint((current) => ({ ...current, [selectedBlueprint.id]: current[selectedBlueprint.id].map((lot) => lot.id === lotId ? { ...lot, ...payload } : lot) }));
+  };
+
+  const updateLotImages = (lotId, images) => {
+    const apply = (items) => items.map((lot) => lot.id === lotId ? { ...lot, images } : lot);
+    setLotsByBlueprint((current) => ({ ...current, [selectedBlueprint.id]: apply(current[selectedBlueprint.id] || []) }));
+    if (baseline.current) baseline.current = apply(baseline.current);
   };
 
   const deleteLot = (lotId) => {
@@ -427,18 +442,22 @@ export default function InteractiveBlueprint({ mode = "auto" }) {
     updateLot(lotId, { status });
   };
 
+  const applyAdminLotUpdate = (rawLot) => {
+    const updated = normalizeLot(rawLot, selectedBlueprint);
+    setCurrentLots(lots.map((lot) => lot.id === updated.id ? updated : lot));
+    setSelectedLot(updated);
+    setRecentLots((current) => current.map((lot) => lot.id === updated.id ? updated : lot));
+  };
+
   const requestReservation = async (lot) => {
     setIsRequesting(true);
     setRequestMessage("");
 
     try {
-      await api.post("reservation-requests/", { lot_id: lot.id });
-      setRequestMessage("Reservation request sent for approval.");
-      // The reservation endpoint persists this status; clients cannot PATCH admin lot fields.
-      setCurrentLots(lots.map((item) => item.id === lot.id ? { ...item, status: "pending" } : item));
-      selectLot({ ...lot, status: "pending" });
+      await api.post("property-trippings/", { lot_id: lot.id });
+      setRequestMessage("Property tripping request submitted. We will notify you when an agent is assigned.");
     } catch (error) {
-      setRequestMessage(error.response?.data?.detail || "Unable to send reservation request.");
+      setRequestMessage(error.response?.data?.detail || "Unable to send the tripping request.");
     } finally {
       setIsRequesting(false);
     }
@@ -466,6 +485,8 @@ export default function InteractiveBlueprint({ mode = "auto" }) {
 
   return (
     <main className="interactive-blueprint-page" aria-busy={isUploadingBlueprint}>
+      {modalLotId && selectedBlueprint?.id && <LotDetailsModal blueprintId={selectedBlueprint.id} lotId={modalLotId} onClose={() => setModalLotId(null)} />}
+      {adminEditLotId && selectedBlueprint?.id && <AdminLotEditModal blueprintId={selectedBlueprint.id} lotId={adminEditLotId} onClose={() => setAdminEditLotId(null)} onSaved={applyAdminLotUpdate} />}
       {isUploadingBlueprint && (
         <div className="blueprint-upload-overlay" role="status" aria-live="polite">
           <div className="blueprint-upload-card">
@@ -611,6 +632,7 @@ export default function InteractiveBlueprint({ mode = "auto" }) {
           onUpdateLot={updateLot}
           onDeleteLot={deleteLot}
           onStatusChange={updateStatus}
+          onImagesChange={updateLotImages}
           onImageSelected={handleImageSelected}
           isUploadingBlueprint={isUploadingBlueprint}
         />
@@ -633,7 +655,8 @@ export default function InteractiveBlueprint({ mode = "auto" }) {
             />
 
             <LotDetailsPanel
-              onEditDetails={isAdminMode ? () => enterCorrectionMode(selectedLot) : undefined}
+              onEditDetails={isAdminMode ? () => setAdminEditLotId(selectedLot?.id) : undefined}
+              editLabel="Edit Lot"
               lot={selectedLot}
               role={role}
               isRequesting={isRequesting}
@@ -641,6 +664,8 @@ export default function InteractiveBlueprint({ mode = "auto" }) {
               onRequestReservation={requestReservation}
             />
           </section>
+
+          <AvailableLotsDirectory refreshVersion={refreshVersion} />
 
           <section className="recent-lots-panel">
             <div className="recent-lots-heading">
