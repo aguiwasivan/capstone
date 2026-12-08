@@ -151,7 +151,7 @@ export default function ReservationRequests({ reviewerRole = "Staff", canReview 
                 </h2>
 
                 <p>
-                  {request.client_username || "A client"} requested {request.lot?.area || "-"} sqm on{" "}
+                  {request.client_full_name || request.client_username || "A client"} requested {request.lot?.area || "-"} sqm on{" "}
                   {request.created_at
                     ? new Date(request.created_at).toLocaleString()
                     : "unknown date"}.
@@ -187,6 +187,8 @@ export default function ReservationRequests({ reviewerRole = "Staff", canReview 
                       : "unknown date"}
                   </p>
                 )}
+                <p>Subdivision: {request.lot?.subdivision_name || "Not specified"}</p>
+                <p>Property price: {request.lot?.price || "Not set"}</p>
                 {canReview ? (
                   <label>
                     Assigned agent{" "}

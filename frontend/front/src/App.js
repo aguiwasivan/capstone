@@ -9,32 +9,26 @@ import Register from "./pages/Register";
 import ProtectedRoute from "./components/ProtectedRoutes";
 import RoleLayout from "./components/RoleLayout";
 
-// Admin
-import Dashboard from "./pages/admin/Dashboard";
-import Notifications from "./pages/admin/Notifications";
-import Settings from "./pages/admin/Settings";
-import Users from "./pages/admin/Users";
-import AdminLotEditFrame from "./pages/admin/AdminLotEditFrame";
-
-// Client
 import ClientLayout from "./pages/clients/ClientLayout";
-import Properties from "./pages/clients/Properties";
-import Reservations from "./pages/clients/Reservations";
-import LotDetailsFrame from "./pages/clients/LotDetailsFrame";
-import Profile from "./pages/clients/Profile";
-
-// Other roles
-import ManagerDashboard from "./pages/manager/Dashboard";
-import BrokerDashboard from "./pages/broker/Dashboard";
-import ReservationRequests from "./pages/shared/ReservationRequests";
-import ReservationAnalytics from "./pages/shared/ReservationAnalytics";
-import TopPerformingAgentsAnalytics from "./pages/shared/TopPerformingAgentsAnalytics";
-import AnalyticsDashboard from "./pages/shared/AnalyticsDashboard";
-import SalesTransactions from "./pages/shared/SalesTransactions";
 import AccessDenied from "./pages/shared/AccessDenied";
-import AgentDashboard from "./pages/agents/Dashboard";
-import PropertyTrippings from "./pages/shared/PropertyTrippings";
-
+const Dashboard = lazy(() => import("./pages/admin/Dashboard"));
+const Notifications = lazy(() => import("./pages/admin/Notifications"));
+const Settings = lazy(() => import("./pages/admin/Settings"));
+const Users = lazy(() => import("./pages/admin/Users"));
+const AdminLotEditFrame = lazy(() => import("./pages/admin/AdminLotEditFrame"));
+const Properties = lazy(() => import("./pages/clients/Properties"));
+const Reservations = lazy(() => import("./pages/clients/Reservations"));
+const LotDetailsFrame = lazy(() => import("./pages/clients/LotDetailsFrame"));
+const Profile = lazy(() => import("./pages/clients/Profile"));
+const ManagerDashboard = lazy(() => import("./pages/manager/Dashboard"));
+const BrokerDashboard = lazy(() => import("./pages/broker/Dashboard"));
+const ReservationRequests = lazy(() => import("./pages/shared/ReservationRequests"));
+const ReservationAnalytics = lazy(() => import("./pages/shared/ReservationAnalytics"));
+const TopPerformingAgentsAnalytics = lazy(() => import("./pages/shared/TopPerformingAgentsAnalytics"));
+const AnalyticsDashboard = lazy(() => import("./pages/shared/AnalyticsDashboard"));
+const SalesTransactions = lazy(() => import("./pages/shared/SalesTransactions"));
+const AgentDashboard = lazy(() => import("./pages/agents/Dashboard"));
+const PropertyTrippings = lazy(() => import("./pages/shared/PropertyTrippings"));
 const Reports = lazy(() => import("./pages/admin/Reports"));
 
 function ReportsRoute() {
@@ -69,7 +63,7 @@ function AppRoutes() {
   const { user } = useContext(AuthContext);
 
   return (
-    <Routes>
+    <Suspense fallback={<div className="role-dashboard"><p role="status">Loading page...</p></div>}><Routes>
       {/* PUBLIC ROUTES */}
       <Route path="/" element={<Landing />} />
       <Route path="/login" element={<Login />} />
@@ -253,7 +247,7 @@ function AppRoutes() {
       </Route>
 
       <Route path="*" element={<Navigate to="/" replace />} />
-    </Routes>
+    </Routes></Suspense>
   );
 }
 

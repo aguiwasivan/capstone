@@ -21,11 +21,12 @@ export function forecastRows(input = []) {
     .sort((left, right) => left.period.localeCompare(right.period));
   rows.forEach((row) => { row.forecastLine = row.random_forest; });
   const first = rows.findIndex((row) => row.random_forest !== null);
-  // Bridge only an adjacent actual month; never report this anchor as a prediction.
-  if (first > 0 && rows[first - 1].actual !== null) {
-    const [year, month] = rows[first - 1].period.split("-").map(Number);
-    const adjacent = month === 12 ? `${year + 1}-01` : `${year}-${String(month + 1).padStart(2, "0")}`;
-    if (adjacent === rows[first].period) rows[first - 1].forecastLine = rows[first - 1].actual;
+  // Use the latest valid historical point as a visual forecast anchor. The
+  // actual and random_forest fields remain unchanged, so no sale is invented.
+  if (first > 0) {
+    let anchor = first - 1;
+    while (anchor >= 0 && rows[anchor].actual === null) anchor -= 1;
+    if (anchor >= 0) rows[anchor].forecastLine = rows[anchor].actual;
   }
   return rows;
 }

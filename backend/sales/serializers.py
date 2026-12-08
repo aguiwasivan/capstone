@@ -238,7 +238,15 @@ class SaleTransactionSerializer(serializers.ModelSerializer):
         reservation = validated_data.get('reservation', instance.reservation)
         if reservation:
             validated_data['broker'] = self.approving_broker(reservation)
-        agent = validated_data.get('agent', instance.agent)
-        if reservation and reservation.assigned_agent_id and (not agent or agent.pk != reservation.assigned_agent_id):
+        # Historical linked sales can legitimately predate the reservation's
+        # current assignment.  Enforce the assignment rule when the agent is
+        # actually being changed, but do not reject an unrelated partial edit.
+        agent = validated_data.get('agent')
+        if (
+            'agent' in validated_data
+            and reservation
+            and reservation.assigned_agent_id
+            and (not agent or agent.pk != reservation.assigned_agent_id)
+        ):
             raise serializers.ValidationError({'agent': 'The sale agent must match the reservation assignment.'})
         return super().update(instance, validated_data)

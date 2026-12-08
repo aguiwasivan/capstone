@@ -260,6 +260,10 @@ class Notification(models.Model):
         null=True,
         blank=True,
     )
+    property_tripping = models.ForeignKey(
+        'PropertyTrippingSchedule', on_delete=models.CASCADE, related_name='notifications',
+        null=True, blank=True,
+    )
     title = models.CharField(max_length=150)
     message = models.TextField()
     is_read = models.BooleanField(default=False)
@@ -274,25 +278,35 @@ class Notification(models.Model):
 
 class PropertyTrippingSchedule(models.Model):
     STATUS_CHOICES = (
+        ('pending_assignment', 'Pending Agent Assignment'),
+        ('requested', 'Requested'),
         ('pending_confirmation', 'Pending Confirmation'),
         ('confirmed', 'Confirmed'),
+        ('declined', 'Declined'),
         ('reschedule_requested', 'Reschedule Requested'),
         ('completed', 'Completed'),
         ('cancelled', 'Cancelled'),
     )
 
     reservation = models.OneToOneField(
-        ReservationRequest, on_delete=models.CASCADE, related_name='tripping_schedule',
+        ReservationRequest, on_delete=models.SET_NULL, related_name='tripping_schedule',
+        null=True, blank=True,
     )
-    proposed_date = models.DateField()
-    proposed_time = models.TimeField()
-    meeting_location = models.CharField(max_length=255)
+    lot = models.ForeignKey(Lot, on_delete=models.PROTECT, related_name='tripping_requests')
+    client = models.ForeignKey(User, on_delete=models.CASCADE, related_name='tripping_requests')
+    assigned_agent = models.ForeignKey(
+        User, on_delete=models.PROTECT, related_name='assigned_tripping_requests', null=True, blank=True,
+        limit_choices_to={'role': 'agent'},
+    )
+    proposed_date = models.DateField(null=True, blank=True)
+    proposed_time = models.TimeField(null=True, blank=True)
+    meeting_location = models.CharField(max_length=255, blank=True, default='')
     instructions = models.TextField(blank=True, default='')
     preferred_date = models.DateField(null=True, blank=True)
     preferred_time = models.TimeField(null=True, blank=True)
     reschedule_reason = models.TextField(blank=True, default='')
-    status = models.CharField(max_length=30, choices=STATUS_CHOICES, default='pending_confirmation')
-    proposed_by = models.ForeignKey(User, on_delete=models.PROTECT, related_name='proposed_trippings')
+    status = models.CharField(max_length=30, choices=STATUS_CHOICES, default='requested')
+    proposed_by = models.ForeignKey(User, on_delete=models.PROTECT, related_name='proposed_trippings', null=True, blank=True)
     confirmed_at = models.DateTimeField(null=True, blank=True)
     completed_at = models.DateTimeField(null=True, blank=True)
     cancelled_at = models.DateTimeField(null=True, blank=True)
@@ -300,7 +314,13 @@ class PropertyTrippingSchedule(models.Model):
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
-        ordering = ['proposed_date', 'proposed_time', 'id']
+        ordering = ['-created_at', 'id']
+        constraints = [
+            models.UniqueConstraint(
+                fields=['client', 'lot'], condition=models.Q(status__in=['pending_assignment', 'requested', 'pending_confirmation', 'confirmed', 'declined']),
+                name='unique_active_client_lot_tripping',
+            ),
+        ]
 
 
 class PropertyTrippingHistory(models.Model):

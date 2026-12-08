@@ -61,6 +61,8 @@ export default function SalesDashboard({
   const [sales, setSales] = useState([]);
   const [analytics, setAnalytics] = useState(null);
   const [monthlyPrediction, setMonthlyPrediction] = useState(null);
+  const [subdivisions, setSubdivisions] = useState([]);
+  const [selectedSubdivision, setSelectedSubdivision] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [predictionError, setPredictionError] = useState("");
@@ -103,7 +105,8 @@ export default function SalesDashboard({
     Promise.allSettled([
       get("sales-transactions/"),
       get("sales-analytics/"),
-    ]).then(([salesResult, analyticsResult]) => {
+      get("subdivisions/?compact=true"),
+    ]).then(([salesResult, analyticsResult, subdivisionsResult]) => {
       if (!isActive) return;
 
       if (salesResult.status === "rejected" || analyticsResult.status === "rejected") {
@@ -112,10 +115,16 @@ export default function SalesDashboard({
         setSales(salesResult.value.data);
         setAnalytics(analyticsResult.value.data);
       }
+      if (subdivisionsResult.status === "fulfilled") {
+        setSubdivisions(subdivisionsResult.value.data || []);
+      }
       setLoading(false);
     });
 
-    get("sales-predictions/?period=monthly").then(({ data }) => {
+    const forecastUrl = selectedSubdivision
+      ? `sales-predictions/?period=monthly&subdivision_id=${encodeURIComponent(selectedSubdivision)}`
+      : "sales-predictions/?period=monthly&scope=all";
+    get(forecastUrl).then(({ data }) => {
       if (isActive) setMonthlyPrediction(data);
     }).catch(() => {
       if (isActive) setPredictionError("Sales forecast could not be loaded.");
@@ -126,7 +135,7 @@ export default function SalesDashboard({
     return () => {
       isActive = false;
     };
-  }, [refreshVersion, userId, dashboardRole, retryVersion]);
+  }, [refreshVersion, userId, dashboardRole, retryVersion, selectedSubdivision]);
 
   const scopedSales = useMemo(
     () => sales.filter((sale) => isOwnSale(sale, dashboardRole, userId)),
@@ -266,6 +275,20 @@ export default function SalesDashboard({
       </div>
 
       <div className="role-dashboard-panels">
+        <section className="sales-forecast-scope" aria-label="Sales prediction scope">
+          <label htmlFor="sales-forecast-subdivision">Forecasting Scope</label>
+          <select id="sales-forecast-subdivision" value={selectedSubdivision} onChange={(event) => {
+            setSelectedSubdivision(event.target.value);
+            setMonthlyPrediction(null);
+            setPredictionError("");
+            setPredictionLoading(true);
+          }}>
+            <option value="">All Subdivisions (Company-Wide)</option>
+            {subdivisions.map((subdivision) => (
+              <option key={subdivision.id} value={subdivision.id}>{subdivision.name}</option>
+            ))}
+          </select>
+        </section>
         {predictionLoading && <p role="status">{monthlyPrediction ? "Updating sales forecast..." : "Calculating sales forecast..."}</p>}
         {predictionError && <div role="alert"><p>{predictionError}</p><button className="analytics-retry-button" type="button" onClick={() => setRetryVersion((value) => value + 1)}>Retry sales forecast</button></div>}
         {monthlyPrediction && <SalesModelComparison predictions={scopedMonthlyPrediction} />}

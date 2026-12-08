@@ -58,3 +58,23 @@
   .role-dashboard .sales-summary-grid,
   .role-layout .role-dashboard .sales-summary-grid { grid-template-columns: 1fr; }
 }
+.sales-forecast-scope {
+  display: grid;
+  gap: 0.45rem;
+  max-width: 28rem;
+}
+
+.sales-forecast-scope label {
+  color: #334155;
+  font-size: 0.875rem;
+  font-weight: 700;
+}
+
+.sales-forecast-scope select {
+  width: 100%;
+  border: 1px solid #cbd5e1;
+  border-radius: 0.5rem;
+  background: #fff;
+  color: #0f172a;
+  padding: 0.7rem 0.8rem;
+}

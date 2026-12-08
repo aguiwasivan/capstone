@@ -575,6 +575,17 @@ class LotSerializer(serializers.ModelSerializer):
         full_name = reservation.reviewed_by.get_full_name().strip()
         return full_name or reservation.reviewed_by.username
 
+
+class AvailableLotSerializer(serializers.ModelSerializer):
+    subdivision_name = serializers.CharField(source='subdivision.name', read_only=True)
+
+    class Meta:
+        model = Lot
+        fields = [
+            'id', 'subdivision', 'subdivision_name', 'block', 'lot_number',
+            'area', 'price', 'status',
+        ]
+
 class SubdivisionSerializer(serializers.ModelSerializer):
     lots = LotSerializer(many=True, read_only=True)
 
@@ -584,7 +595,7 @@ class SubdivisionSerializer(serializers.ModelSerializer):
 
 
 class ReservationRequestSerializer(serializers.ModelSerializer):
-    assigned_agent_name = serializers.CharField(source='assigned_agent.username', read_only=True)
+    assigned_agent_name = serializers.SerializerMethodField()
     lot = LotSerializer(read_only=True)
     lot_id = serializers.PrimaryKeyRelatedField(
         queryset=Lot.objects.all(),
@@ -601,6 +612,10 @@ class ReservationRequestSerializer(serializers.ModelSerializer):
 
     def get_client_full_name(self, reservation):
         return reservation.client.get_full_name().strip() or reservation.client.username
+
+    def get_assigned_agent_name(self, reservation):
+        agent = reservation.assigned_agent
+        return agent.get_full_name().strip() or agent.username if agent else ''
 
     def get_reviewed_by_full_name(self, reservation):
         reviewer = reservation.reviewed_by
@@ -640,13 +655,74 @@ class ReservationRequestSerializer(serializers.ModelSerializer):
 
 
 class NotificationSerializer(serializers.ModelSerializer):
+    notification_type = serializers.SerializerMethodField()
+    details = serializers.SerializerMethodField()
+
+    @staticmethod
+    def user_name(user):
+        return user.get_full_name().strip() or user.username if user else ''
+
+    def get_notification_type(self, notification):
+        if notification.property_tripping_id:
+            return 'property_tripping'
+        title = notification.title.lower()
+        if 'property tripping' in title or 'tripping' in title:
+            return 'property_tripping'
+        if notification.reservation_request_id:
+            return 'reservation'
+        return 'general'
+
+    def get_details(self, notification):
+        schedule = notification.property_tripping
+        if schedule:
+            lot = schedule.lot
+            return {
+                'client_name': self.user_name(schedule.client),
+                'assigned_agent_name': self.user_name(schedule.assigned_agent),
+                'subdivision': lot.subdivision.name if lot.subdivision else '',
+                'block_number': lot.block, 'lot_number': lot.lot_number,
+                'proposed_date': schedule.proposed_date, 'proposed_time': schedule.proposed_time,
+                'status': schedule.status,
+            }
+        reservation = notification.reservation_request
+        if not reservation:
+            return {}
+        lot = reservation.lot
+        common = {
+            'client_name': self.user_name(reservation.client),
+            'subdivision': lot.subdivision.name if lot.subdivision else '',
+            'block_number': lot.block,
+            'lot_number': lot.lot_number,
+        }
+        if self.get_notification_type(notification) == 'property_tripping':
+            try:
+                schedule = reservation.tripping_schedule
+            except PropertyTrippingSchedule.DoesNotExist:
+                return common
+            return {
+                **common,
+                'proposed_date': schedule.proposed_date,
+                'proposed_time': schedule.proposed_time,
+                'assigned_agent_name': self.user_name(reservation.assigned_agent),
+                'status': schedule.status,
+            }
+        return {
+            **common,
+            'broker_name': self.user_name(reservation.reviewed_by),
+            'reservation_status': reservation.status,
+            'reviewed_at': reservation.reviewed_at,
+        }
+
     class Meta:
         model = Notification
         fields = [
             'id',
             'reservation_request',
+            'property_tripping',
             'title',
             'message',
+            'notification_type',
+            'details',
             'is_read',
             'created_at',
         ]
@@ -668,23 +744,24 @@ class PropertyTrippingHistorySerializer(serializers.ModelSerializer):
 class PropertyTrippingScheduleSerializer(serializers.ModelSerializer):
     client_name = serializers.SerializerMethodField()
     assigned_agent_name = serializers.SerializerMethodField()
-    subdivision = serializers.CharField(source='reservation.lot.subdivision.name', read_only=True, default='')
-    block_number = serializers.CharField(source='reservation.lot.block', read_only=True)
-    lot_number = serializers.IntegerField(source='reservation.lot.lot_number', read_only=True)
+    subdivision = serializers.CharField(source='lot.subdivision.name', read_only=True, default='')
+    block_number = serializers.CharField(source='lot.block', read_only=True)
+    lot_number = serializers.IntegerField(source='lot.lot_number', read_only=True)
+    property_price = serializers.DecimalField(source='lot.price', max_digits=12, decimal_places=2, read_only=True)
     history = PropertyTrippingHistorySerializer(many=True, read_only=True)
 
     def get_client_name(self, row):
-        user = row.reservation.client
+        user = row.client
         return user.get_full_name().strip() or user.username
 
     def get_assigned_agent_name(self, row):
-        user = row.reservation.assigned_agent
+        user = row.assigned_agent
         return user.get_full_name().strip() or user.username if user else ''
 
     class Meta:
         model = PropertyTrippingSchedule
-        fields = ['id', 'reservation', 'client_name', 'assigned_agent_name', 'subdivision',
-                  'block_number', 'lot_number', 'proposed_date', 'proposed_time', 'meeting_location',
+        fields = ['id', 'reservation', 'assigned_agent', 'client_name', 'assigned_agent_name', 'subdivision',
+                  'block_number', 'lot_number', 'property_price', 'proposed_date', 'proposed_time', 'meeting_location',
                   'instructions', 'preferred_date', 'preferred_time', 'reschedule_reason', 'status',
                   'confirmed_at', 'completed_at', 'cancelled_at', 'created_at', 'updated_at', 'history']
         read_only_fields = fields

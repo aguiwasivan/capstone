@@ -1,10 +1,12 @@
 """Read performance and two-way contract tests; run with backend.test_settings only."""
+from datetime import timedelta
 from unittest.mock import patch
 
 from django.test import TestCase
+from django.utils import timezone
 from rest_framework.test import APIRequestFactory, force_authenticate
-from .models import Blueprint, BlueprintLot, BlueprintLotImage, Lot, ReservationRequest, Subdivision, User
-from .views import LotListView, ReservationRequestListCreateView, ReservationRequestApproveView, BlueprintLotsListView, BlueprintLotImageView, BlueprintLotImageDetailView
+from .models import Blueprint, BlueprintLot, BlueprintLotImage, Lot, PropertyTrippingSchedule, ReservationRequest, Subdivision, User
+from .views import BlueprintLotImageDetailView, BlueprintLotImageView, BlueprintLotsListView, LotListView, PropertyTrippingDetailView, PropertyTrippingListCreateView, ReservationRequestApproveView, ReservationRequestListCreateView
 
 
 class ReservationSyncTests(TestCase):
@@ -98,6 +100,7 @@ class BlueprintMembershipTests(TestCase):
         cls.admin = User.objects.create(username='membership-admin', role='admin')
         cls.client_user = User.objects.create(username='membership-client', role='client')
         cls.agent = User.objects.create(username='membership-agent', role='agent')
+        cls.broker = User.objects.create(username='membership-broker', role='broker')
         cls.published = Blueprint.objects.create(title='Membership', status='published')
         cls.draft = Blueprint.objects.create(title='Private draft', status='draft')
         cls.points = [[0.1, 0.1], [0.2, 0.1], [0.2, 0.2]]
@@ -129,15 +132,59 @@ class BlueprintMembershipTests(TestCase):
             response = self.request(BlueprintListView, self.admin)
             self.assertEqual({str(row['id']) for row in response.data}, {str(self.published.pk), str(self.draft.pk)})
 
-    def test_mobile_blueprint_uuid_uses_existing_reservation_flow_without_duplicates(self):
-        response = self.request(ReservationRequestListCreateView, self.client_user, 'post', {'lot_id': str(self.mapped.pk)})
+    def test_mobile_blueprint_uuid_uses_tripping_first_flow_without_duplicates(self):
+        bypass = self.request(
+            ReservationRequestListCreateView, self.client_user, 'post',
+            {'lot_id': str(self.mapped.pk)},
+        )
+        self.assertEqual(bypass.status_code, 400)
+
+        response = self.request(
+            PropertyTrippingListCreateView, self.client_user, 'post',
+            {'lot_id': str(self.mapped.pk)},
+        )
         self.assertEqual(response.status_code, 201, response.data)
-        reservation_id = response.data['id']
-        self.assertEqual(response.data['lot']['status'], 'pending')
-        retry = self.request(ReservationRequestListCreateView, self.client_user, 'post', {'lot_id': str(self.mapped.pk)})
-        self.assertEqual(retry.status_code, 400)
+        trip_id = response.data['id']
+        retry = self.request(
+            PropertyTrippingListCreateView, self.client_user, 'post',
+            {'lot_id': str(self.mapped.pk)},
+        )
+        self.assertEqual(retry.status_code, 200)
+        self.assertEqual(retry.data['id'], trip_id)
+        self.assertEqual(PropertyTrippingSchedule.objects.filter(client=self.client_user).count(), 1)
+
+        assigned = self.request(
+            PropertyTrippingDetailView, self.admin, 'patch',
+            {'action': 'assign_agent', 'assigned_agent': self.agent.pk}, pk=trip_id,
+        )
+        self.assertEqual(assigned.status_code, 200, assigned.data)
+        scheduled = self.request(
+            PropertyTrippingDetailView, self.agent, 'patch', {
+                'action': 'schedule',
+                'proposed_date': (timezone.localdate() + timedelta(days=2)).isoformat(),
+                'proposed_time': '10:30', 'meeting_location': 'Main gate',
+            }, pk=trip_id,
+        )
+        self.assertEqual(scheduled.status_code, 200, scheduled.data)
+        confirmed = self.request(
+            PropertyTrippingDetailView, self.client_user, 'patch',
+            {'action': 'confirm'}, pk=trip_id,
+        )
+        self.assertEqual(confirmed.status_code, 200, confirmed.data)
+        created = self.request(
+            PropertyTrippingDetailView, self.agent, 'patch',
+            {'action': 'request_reservation'}, pk=trip_id,
+        )
+        self.assertEqual(created.status_code, 200, created.data)
+        reservation_id = created.data['reservation']
+        duplicate = self.request(
+            PropertyTrippingDetailView, self.agent, 'patch',
+            {'action': 'request_reservation'}, pk=trip_id,
+        )
+        self.assertEqual(duplicate.status_code, 400)
         self.assertEqual(ReservationRequest.objects.filter(client=self.client_user).count(), 1)
-        response = self.request(ReservationRequestApproveView, self.admin, 'post', {}, pk=reservation_id)
+
+        response = self.request(ReservationRequestApproveView, self.broker, 'post', {}, pk=reservation_id)
         self.assertEqual(response.status_code, 200)
         with patch('accounts.views.is_supabase_bucket_public', return_value=False), patch(
             'accounts.views.create_blueprint_signed_url', return_value=('https://signed.example.test/test.webp?token=valid', '')
@@ -154,7 +201,11 @@ class BlueprintMembershipTests(TestCase):
         self.mapped.property_type = 'house'
         self.mapped.save(update_fields=['street', 'property_type'])
         image = BlueprintLotImage.objects.create(lot=self.mapped, storage_path='property/test.webp', image_url='https://example.test/test.webp')
-        response = self.request(BlueprintLotsListView, self.client_user, pk=self.published.pk)
+        with patch('accounts.views.is_supabase_bucket_public', return_value=False), patch(
+            'accounts.views.create_blueprint_signed_url',
+            return_value=('https://signed.example.test/test.webp?token=valid', ''),
+        ):
+            response = self.request(BlueprintLotsListView, self.client_user, pk=self.published.pk)
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.data[0]['street'], 'Acacia Street')
         self.assertEqual(response.data[0]['property_type'], 'house')

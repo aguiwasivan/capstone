@@ -92,7 +92,7 @@ export default function LotDetailsPanel({
       {canRequestReservation(role) && (
         <div className="lot-reservation-actions">
           <button type="button" onClick={() => onRequestReservation(lot)} disabled={!canReserve || isRequesting}>
-            {isRequesting ? "Sending Request..." : "Request Reservation"}
+            {isRequesting ? "Sending Request..." : "Request for Tripping"}
           </button>
           {requestMessage && <p>{requestMessage}</p>}
         </div>

@@ -969,6 +969,52 @@
   .blueprint-action-toolbar .remove-blueprint-button { margin-left: 0; }
 }
 
+.available-lots-directory {
+  display: grid;
+  gap: 18px;
+  margin-top: 18px;
+  padding: 22px;
+  border: 1px solid var(--border, #d9e2ec);
+  border-radius: var(--radius-sm, 8px);
+  background: #fff;
+}
+.available-lots-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+.available-lots-heading h2,.available-lots-heading p { margin: 0; }
+.available-lots-heading > div { display: grid; gap: 4px; }
+.available-lots-heading > div > p:last-child { color: #64748b; }
+.available-lots-heading > span { flex: 0 0 auto; padding: 7px 11px; border-radius: 999px; color: #176b45; background: #eaf6ef; font-size: 12px; font-weight: 700; }
+.available-lots-filters { display: grid; grid-template-columns: minmax(190px, .6fr) minmax(260px, 1.4fr) auto; gap: 12px; align-items: end; }
+.available-lots-filters label { display: grid; gap: 6px; color: #334155; font-size: 12px; font-weight: 700; }
+.available-lots-filters select,.available-lots-filters input { width: 100%; min-height: 42px; padding: 9px 11px; border: 1px solid #cbd5e1; border-radius: 7px; color: #102033; background: #fff; font: inherit; font-weight: 500; }
+.available-lots-filters select:focus,.available-lots-filters input:focus { border-color: #176b45; outline: 3px solid rgba(23,107,69,.12); }
+.available-lots-filters button,.available-lots-pagination button { min-height: 42px; padding: 9px 14px; border: 1px solid #176b45; border-radius: 7px; color: #176b45; background: #fff; font-weight: 700; cursor: pointer; }
+.available-lots-filters button:disabled,.available-lots-pagination button:disabled { border-color: #d7dfda; color: #94a3b8; cursor: not-allowed; }
+.available-lots-table-wrap { overflow-x: auto; border: 1px solid #e2e8f0; border-radius: 8px; }
+.available-lots-table-wrap table { width: 100%; border-collapse: collapse; min-width: 720px; }
+.available-lots-table-wrap th,.available-lots-table-wrap td { padding: 13px 14px; border-bottom: 1px solid #e2e8f0; text-align: left; white-space: nowrap; }
+.available-lots-table-wrap th { color: #334155; background: #f4f8f5; font-size: 12px; text-transform: uppercase; letter-spacing: .03em; }
+.available-lots-table-wrap tbody tr:last-child td { border-bottom: 0; }
+.available-lots-table-wrap tbody tr:hover { background: #f8fbf9; }
+.available-lot-status { display: inline-flex; padding: 5px 9px; border-radius: 999px; color: #fff; background: #16a34a; font-size: 11px; font-weight: 750; text-transform: uppercase; }
+.available-lots-message { margin: 0; padding: 22px; border-radius: 7px; color: #64748b; background: #f8fafc; text-align: center; font-weight: 600; }
+.available-lots-message.error { color: #991b1b; background: #fef2f2; }
+.available-lots-pagination { display: flex; align-items: center; justify-content: flex-end; gap: 12px; color: #475569; font-size: 13px; font-weight: 600; }
+.available-lots-pagination button { min-height: 36px; padding: 7px 12px; }
+.available-lots-directory .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
+@media (max-width: 760px) {
+  .available-lots-directory { padding: 16px; }
+  .available-lots-heading { align-items: stretch; flex-direction: column; }
+  .available-lots-heading > span { align-self: flex-start; }
+  .available-lots-filters { grid-template-columns: 1fr; }
+  .available-lots-table-wrap { border: 0; overflow: visible; }
+  .available-lots-table-wrap table,.available-lots-table-wrap tbody,.available-lots-table-wrap tr,.available-lots-table-wrap td { display: block; min-width: 0; }
+  .available-lots-table-wrap thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0,0,0,0); }
+  .available-lots-table-wrap tr { margin-bottom: 12px; padding: 8px 12px; border: 1px solid #e2e8f0; border-radius: 8px; background: #fff; }
+  .available-lots-table-wrap td { display: flex; justify-content: space-between; gap: 16px; padding: 9px 0; white-space: normal; text-align: right; }
+  .available-lots-table-wrap td::before { content: attr(data-label); color: #64748b; font-size: 11px; font-weight: 700; text-align: left; text-transform: uppercase; }
+  .available-lots-pagination { justify-content: space-between; }
+}
+
 /* Compact lot details */
 .role-layout .lot-details-panel { gap: 12px; padding: 16px; }
 .lot-details-legend { gap: 6px; padding-bottom: 10px; }
@@ -994,7 +1040,7 @@
 .lot-iframe-loading,.lot-frame-state { position: absolute; inset: 0; display: flex; gap: 12px; align-items: center; justify-content: center; color: #315340; background: #f6f8f6; }.lot-iframe-loading i,.lot-frame-state i { width: 25px; height: 25px; border: 3px solid #cfe0d5; border-top-color: #26734a; border-radius: 50%; animation: lot-spin .8s linear infinite; } @keyframes lot-spin { to { transform: rotate(360deg); } }
 .lot-frame-page { box-sizing: border-box; min-height: 100vh; padding: 30px; color: #193428; background: #f6f8f6; font-family: Inter,system-ui,sans-serif; }.lot-frame-page * { box-sizing: border-box; }.lot-frame-hero { display: flex; gap: 18px; align-items: flex-start; justify-content: space-between; margin-bottom: 24px; }.lot-frame-hero p { margin: 0 0 6px; color: #61806e; }.lot-frame-hero h1 { margin: 0; font-size: clamp(24px,5vw,38px); }
 .lot-frame-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; }.lot-frame-grid div,.lot-frame-description { padding: 17px; border: 1px solid #dce7df; border-radius: 12px; background: #fff; }.lot-frame-grid dt { color: #708478; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; }.lot-frame-grid dd { margin: 6px 0 0; font-weight: 700; }.lot-frame-description { margin-top: 14px; }.lot-frame-description h2 { margin: 0 0 8px; font-size: 16px; }.lot-frame-description p { margin: 0; line-height: 1.65; }.lot-frame-location { display: inline-block; margin-top: 16px; color: #19623d; font-weight: 700; }
-.lot-frame-reservation { margin-top: 22px; padding-top: 18px; border-top: 1px solid #dce7df; }.lot-frame-reservation button,.lot-frame-state button { padding: 13px 20px; border: 0; border-radius: 9px; color: #fff; background: #1f6b43; font-weight: 700; cursor: pointer; }.lot-frame-reservation button:disabled { opacity: .65; }.lot-frame-state { position: fixed; flex-direction: column; padding: 30px; text-align: center; }.lot-frame-error h1,.lot-frame-error p { margin: 0; }
+.lot-frame-reservation { margin-top: 22px; padding-top: 18px; border-top: 1px solid #dce7df; }.lot-frame-reservation label { display: grid; gap: 6px; max-width: 360px; margin-bottom: 12px; font-weight: 700; }.lot-frame-reservation select { padding: 11px 12px; border: 1px solid #cbd9cf; border-radius: 9px; background: #fff; color: #243d30; }.lot-frame-reservation button,.lot-frame-state button { padding: 13px 20px; border: 0; border-radius: 9px; color: #fff; background: #1f6b43; font-weight: 700; cursor: pointer; }.lot-frame-reservation button:disabled { opacity: .65; }.lot-frame-state { position: fixed; flex-direction: column; padding: 30px; text-align: center; }.lot-frame-error h1,.lot-frame-error p { margin: 0; }
 @media (max-width: 640px) { .lot-iframe-modal { padding: 0; }.lot-iframe-dialog { height: 100%; border-radius: 0; }.lot-frame-page { padding: 20px 16px; }.lot-frame-grid { grid-template-columns: 1fr; }.lot-frame-hero { align-items: flex-start; flex-direction: column; } }
 
 .property-type-fieldset,.property-images-editor { margin: 0; padding: 12px; border: 1px solid #d6e2da; border-radius: 10px; }.property-type-fieldset legend,.property-images-editor legend { padding: 0 5px; font-weight: 700; }.property-type-fieldset { display: flex; flex-wrap: wrap; gap: 10px 18px; }.property-type-fieldset legend { width: 100%; }.property-type-fieldset label { display: inline-flex; align-items: center; gap: 7px; }

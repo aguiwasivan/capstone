@@ -8,8 +8,8 @@ export default function useNotificationUnreadCount(enabled = true) {
   const [unreadCount, setUnreadCount] = useState(0);
   const refresh = useCallback(() => {
     if (!enabled) return;
-    api.get("notifications/")
-      .then(({ data }) => setUnreadCount((data || []).filter((item) => !item.is_read).length))
+    api.get("notifications/unread-count/")
+      .then(({ data }) => setUnreadCount(Number(data?.count) || 0))
       .catch(() => setUnreadCount(0));
   }, [enabled]);
 

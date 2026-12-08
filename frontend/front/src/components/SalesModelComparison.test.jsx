@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import SalesModelComparison, { ForecastTooltip } from "./SalesModelComparison";
+import SalesModelComparison, { CONNECT_SALES_GAPS, ForecastTooltip } from "./SalesModelComparison";
 
 // SSR has no layout observer. Supply dimensions while retaining real chart components.
 let mockChartWidth = 800;
@@ -9,6 +9,10 @@ jest.mock("recharts", () => {
   const actual = jest.requireActual("recharts");
   const React = jest.requireActual("react");
   return { ...actual, ResponsiveContainer: ({ children }) => React.cloneElement(children, { width: mockChartWidth, height: 340 }) };
+});
+
+test("actual and forecast lines span missing chart values", () => {
+  expect(CONNECT_SALES_GAPS).toBe(true);
 });
 
 test("46 monthly labels are thinned at mobile, tablet, and desktop chart widths", async () => {
@@ -71,6 +75,27 @@ test("tooltip identifies the forecast and never labels its historical anchor as 
   const anchor = renderToStaticMarkup(<ForecastTooltip active payload={[{ payload: { period: "2026-01", actual: 0, random_forest: null, forecastLine: 0 } }]} />);
   expect(anchor).toContain("Actual sales");
   expect(anchor).not.toContain("Random Forest forecast");
+});
+
+test("does not render historical backtesting visualization or performance details", () => {
+  const html = renderToStaticMarkup(<SalesModelComparison predictions={{ model_comparison: {
+    selected_model: "random_forest",
+    metrics: {
+      random_forest: { mae: "100", rmse: "120", mape: "10", wape: "8", mape_excluded_zero_actuals: 1 },
+      naive_last_value: { mae: "150" },
+    },
+    backtest: {
+      period_start: "2025-01", period_end: "2025-02", training_records: 18,
+      last_training_date: "2026-12-08", better_than_baseline: true,
+      chart: [{ period: "2025-01", actual: "1000", predicted: "900" }],
+    },
+    line_chart: [],
+  } }} />);
+  expect(html).not.toContain("Model Performance (Historical Backtest)");
+  expect(html).not.toContain("Backtesting period");
+  expect(html).not.toContain("Baseline comparison");
+  expect(html).not.toContain("Historical Actual vs Predicted");
+  expect(html).not.toContain("Historical backtest actual values and Random Forest predictions");
 });
 
 test("identifies demonstration history without relabeling the forecast", () => {

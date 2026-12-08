@@ -7,7 +7,7 @@ const REFRESH_INTERVAL_MS = 30_000;
 export const trippingActionStatus = (role) => {
   const normalizedRole = String(role || "").toLowerCase();
   if (normalizedRole === "client") return "pending_confirmation";
-  if (normalizedRole === "agent") return "reschedule_requested";
+  if (normalizedRole === "agent") return "requested";
   return "";
 };
 
@@ -19,8 +19,8 @@ export default function usePropertyTrippingBadgeCount(role) {
       setCount(0);
       return;
     }
-    api.get(`property-trippings/?status=${status}`)
-      .then(({ data }) => setCount(Array.isArray(data) ? data.length : 0))
+    api.get(`property-trippings/?status=${status}&count_only=true`)
+      .then(({ data }) => setCount(Number(data?.count) || 0))
       .catch(() => setCount(0));
   }, [status]);
 

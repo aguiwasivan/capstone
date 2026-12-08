@@ -17,7 +17,7 @@ type PortalValue = {
   logout: () => Promise<void>; restore: () => Promise<void>; dismissStartupError: () => void;
   refresh: () => Promise<Snapshot>; loadGroups: (groups: SyncGroup[]) => Promise<Snapshot>; reserve: (property: Property) => Promise<void>;
   review: (id: number, action: 'approve' | 'decline') => Promise<void>;
-  updateTripping: (id: number, action: 'confirm' | 'request_reschedule', details?: Record<string, string>) => Promise<void>;
+  updateTripping: (id: number, action: 'confirm' | 'decline', details?: Record<string, string>) => Promise<void>;
 };
 
 export function PortalProvider({ children }: { children: React.ReactNode }) {
@@ -150,8 +150,8 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
   };
   const reserve = async (property: Property) => perform(['inventory'], async (snapshot) => {
     const fresh = snapshot.properties.find((item) => item.key === property.key);
-    if (!fresh || !user || !canReserve(user.role, fresh)) throw new Error('This lot is no longer available for reservation.');
-    await client!.request('reservation-requests/', { method: 'POST', body: JSON.stringify({ lot_id: fresh.reservationId }) });
+    if (!fresh || !user || !canReserve(user.role, fresh)) throw new Error('This lot is no longer available for tripping.');
+    await client!.request('property-trippings/', { method: 'POST', body: JSON.stringify({ lot_id: fresh.reservationId }) });
   });
   const review = async (id: number, action: 'approve' | 'decline') => perform(['inventory', 'reservations'], async (snapshot) => {
     if (!user || !canReview(user.role)) throw new Error('Your role cannot review reservations.');
@@ -160,10 +160,10 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
     if (action === 'approve' && !['available', 'pending'].includes(reservation.lot.status)) throw new Error('This lot is no longer available for approval.');
     await client!.request(`reservation-requests/${id}/${action}/`, { method: 'POST' });
   });
-  const updateTripping = async (id: number, action: 'confirm' | 'request_reschedule', details: Record<string, string> = {}) => perform(['trippings', 'notices'], async (snapshot) => {
+  const updateTripping = async (id: number, action: 'confirm' | 'decline', details: Record<string, string> = {}) => perform(['trippings', 'notices'], async (snapshot) => {
     if (!user || user.role !== 'client') throw new Error('Only clients can respond to a property tripping proposal.');
     const schedule = snapshot.trippings.find((item) => item.id === id);
-    if (!schedule || !['pending_confirmation', 'confirmed'].includes(schedule.status)) throw new Error('This property tripping schedule is no longer awaiting your response.');
+    if (!schedule || schedule.status !== 'pending_confirmation') throw new Error('This property tripping schedule is no longer awaiting your response.');
     await client!.request(`property-trippings/${id}/`, { method: 'PATCH', body: JSON.stringify({ action, ...details }) });
   });
   return <Context.Provider value={{ user, booting, server, data, refreshing, syncing, busy, lastSync, error, startupError, startupMessage, syncReady, loading, loaded, groupErrors, login, logout, restore, dismissStartupError: () => setStartupError(''), refresh, loadGroups, reserve, review, updateTripping }}>{children}</Context.Provider>;

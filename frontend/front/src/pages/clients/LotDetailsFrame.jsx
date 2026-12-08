@@ -36,10 +36,13 @@ export default function LotDetailsFrame() {
     ["Location Zone", lot.location_zone === "unassigned" ? null : titleCase(lot.location_zone)], ["Location", lot.location_url],
     ["Property Type", lot.property_type ? titleCase(lot.property_type) : null], ["Street", lot.street],
   ] : [], [lot, blueprintName]);
-  const reserve = async () => {
+  const requestTripping = async () => {
     setRequesting(true); setRequestMessage("");
-    try { await api.post("reservation-requests/", { lot_id: lot.id }); setRequestMessage("Your reservation request was sent for approval."); await loadLot(); }
-    catch (requestError) { setRequestMessage(requestError.response?.data?.detail || "Unable to send the reservation request."); }
+    try {
+      await api.post("property-trippings/", { lot_id: lot.id });
+      setRequestMessage("Your property tripping request was submitted. We will notify you when an agent is assigned.");
+    }
+    catch (requestError) { setRequestMessage(requestError.response?.data?.detail || "Unable to send the tripping request."); }
     finally { setRequesting(false); }
   };
   if (loading) return <main className="lot-frame-state" role="status"><i aria-hidden="true" />Loading current property information...</main>;
@@ -51,7 +54,7 @@ export default function LotDetailsFrame() {
     <dl className="lot-frame-grid">{details.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{displayValue(value)}</dd></div>)}</dl>
     {lot.description && <section className="lot-frame-description"><h2>Description</h2><p>{lot.description}</p></section>}
     {lot.location_url && <a className="lot-frame-location" href={lot.location_url} target="_blank" rel="noreferrer">View saved location</a>}
-    <section className="lot-frame-reservation">{canReserve ? <button type="button" onClick={reserve} disabled={requesting}>{requesting ? "Sending request..." : "Request Reservation"}</button> : <p>This lot is currently <strong>{titleCase(lot.status)}</strong> and cannot accept a new reservation request.</p>}{requestMessage && <p role="status">{requestMessage}</p>}</section>
+    <section className="lot-frame-reservation">{canReserve ? <button type="button" onClick={requestTripping} disabled={requesting}>{requesting ? "Sending request..." : "Request for Tripping"}</button> : <p>This lot is currently <strong>{titleCase(lot.status)}</strong> and cannot accept a new tripping request.</p>}{requestMessage && <p role="status">{requestMessage}</p>}</section>
     {activeImage !== null && <div className="lot-image-lightbox" role="dialog" aria-modal="true" aria-label="Property image preview" onClick={() => setActiveImage(null)}><button type="button" className="lightbox-close" onClick={() => setActiveImage(null)} aria-label="Close image preview">{"\u00d7"}</button>{lot.images.length > 1 && <button type="button" className="lightbox-prev" onClick={(event) => { event.stopPropagation(); setActiveImage((activeImage - 1 + lot.images.length) % lot.images.length); }} aria-label="Previous image">{"\u2039"}</button>}<img src={lot.images[activeImage].image_url} alt={`Property view ${activeImage + 1}`} onClick={(event) => event.stopPropagation()} onError={() => { setFailedImages((current) => new Set(current).add(lot.images[activeImage].id)); setActiveImage(null); }} />{lot.images.length > 1 && <button type="button" className="lightbox-next" onClick={(event) => { event.stopPropagation(); setActiveImage((activeImage + 1) % lot.images.length); }} aria-label="Next image">{"\u203a"}</button>}</div>}
   </main>;
 }

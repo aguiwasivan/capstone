@@ -11,21 +11,19 @@ export default function Reservations() {
   const { syncReady, loadGroups } = portal;
   useFocusEffect(useCallback(() => { if (syncReady) void loadGroups(['reservations', 'trippings']).catch(() => {}); }, [syncReady, loadGroups]));
   const [filter, setFilter] = useState('all');
-  const [alternatives, setAlternatives] = useState<Record<number, { date: string; time: string; reason: string }>>({});
+  const [declineReasons, setDeclineReasons] = useState<Record<number, string>>({});
   const rows = portal.data.reservations.filter((item) => filter === 'all' || item.status === filter);
   const review = (id: number, action: 'approve' | 'decline') => Alert.alert(`${action === 'approve' ? 'Approve' : 'Decline'} reservation?`, 'This updates the same reservation in your web portal.', [
     { text: 'Cancel', style: 'cancel' }, { text: action === 'approve' ? 'Approve' : 'Decline', onPress: () => void portal.review(id, action).catch((error: Error) => Alert.alert('Review not confirmed', `${error.message}\nRefresh the list before trying again.`)) },
   ]);
-  const respond = (id: number, action: 'confirm' | 'request_reschedule') => {
-    const alternative = alternatives[id] || { date: '', time: '', reason: '' };
-    const details: Record<string, string> = action === 'request_reschedule' ? { preferred_date: alternative.date, preferred_time: alternative.time, reschedule_reason: alternative.reason } : {};
+  const respond = (id: number, action: 'confirm' | 'decline') => {
+    const details: Record<string, string> = action === 'decline' ? { reschedule_reason: declineReasons[id] || '' } : {};
     void portal.updateTripping(id, action, details).catch((error: Error) => Alert.alert('Schedule not updated', error.message));
   };
   const trippingCards = portal.data.trippings.map((trip) => {
-    const alternative = alternatives[trip.id] || { date: '', time: '', reason: '' };
-    const update = (field: 'date' | 'time' | 'reason', value: string) => setAlternatives((current) => ({ ...current, [trip.id]: { ...alternative, [field]: value } }));
+    const declineReason = declineReasons[trip.id] || '';
     return <View key={trip.id} style={styles.card}><View style={[styles.row, { flexWrap: 'wrap' }]}><Text style={styles.eyebrow}>PROPERTY TRIPPING</Text><Badge status={trip.status} /></View><Text style={styles.cardTitle}>{trip.subdivision || 'Subdivision not recorded'}</Text><Text style={styles.body}>Block {trip.block_number} · Lot {trip.lot_number}</Text><Text style={styles.body}>{new Date(`${trip.proposed_date}T${trip.proposed_time}`).toLocaleString()}</Text><Text style={styles.body}>Agent: {trip.assigned_agent_name}</Text><Text style={styles.body}>Meet at: {trip.meeting_location}</Text>{trip.instructions ? <Text style={styles.small}>{trip.instructions}</Text> : null}
-      {portal.user?.role === 'client' && ['pending_confirmation', 'confirmed'].includes(trip.status) && <View style={{ gap: 9, marginTop: 10 }}><Button label="Confirm schedule" disabled={portal.busy || trip.status === 'confirmed'} onPress={() => respond(trip.id, 'confirm')} /><Text style={styles.small}>Need another time? Enter YYYY-MM-DD and HH:MM.</Text><TextInput accessibilityLabel="Preferred tripping date" placeholder="2027-01-15" value={alternative.date} onChangeText={(value) => update('date', value)} style={styles.input} /><TextInput accessibilityLabel="Preferred tripping time" placeholder="14:30" value={alternative.time} onChangeText={(value) => update('time', value)} style={styles.input} /><TextInput accessibilityLabel="Reschedule reason" placeholder="Reason (optional)" value={alternative.reason} onChangeText={(value) => update('reason', value)} style={styles.input} /><Button label="Request reschedule" secondary disabled={portal.busy || !alternative.date || !alternative.time} onPress={() => respond(trip.id, 'request_reschedule')} /></View>}
+      {portal.user?.role === 'client' && trip.status === 'pending_confirmation' && <View style={{ gap: 9, marginTop: 10 }}><Button label="Accept schedule" disabled={portal.busy} onPress={() => respond(trip.id, 'confirm')} /><TextInput accessibilityLabel="Decline reason" placeholder="Reason (optional)" value={declineReason} onChangeText={(value) => setDeclineReasons((current) => ({ ...current, [trip.id]: value }))} style={styles.input} /><Button label="Decline schedule" secondary disabled={portal.busy} onPress={() => respond(trip.id, 'decline')} /></View>}
     </View>;
   });
   return <SafeAreaView edges={['top']} style={styles.page}><SyncStatus /><FlatList data={rows} keyExtractor={(item) => String(item.id)} refreshing={portal.refreshing} onRefresh={() => void portal.refresh().catch(() => {})} contentContainerStyle={styles.content}

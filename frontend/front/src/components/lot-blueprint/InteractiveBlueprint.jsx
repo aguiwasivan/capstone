@@ -1,4 +1,4 @@
-import { useContext, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Eye, FilePlus2, PencilLine, Send, Trash2 } from "lucide-react";
 import api from "../../api";
 import { AuthContext } from "../../context/AuthContext";
@@ -16,6 +16,7 @@ import LotDetailsPanel from "./LotDetailsPanel";
 import LotFilterBar from "./LotFilterBar";
 import LotDetailsModal from "./LotDetailsModal";
 import AdminLotEditModal from "./AdminLotEditModal";
+import AvailableLotsDirectory from "./AvailableLotsDirectory";
 import {
   canManageLots,
   coordinatesToApiPoints,
@@ -94,6 +95,7 @@ function formatPeso(value) {
 export default function InteractiveBlueprint({ mode = "auto" }) {
   const refreshVersion = useAnalyticsRefresh();
   const viewports = useRef({});
+  const loadedLotVersions = useRef(new Map());
   const { user } = useContext(AuthContext);
   const role = user?.role || "agent";
   const isAdminMode = mode === "admin" || (mode === "auto" && canManageLots(role));
@@ -236,7 +238,7 @@ export default function InteractiveBlueprint({ mode = "auto" }) {
     ];
   }, [lots]);
 
-  const selectLot = (lot) => {
+  const selectLot = useCallback((lot) => {
     setSelectedLot(lot);
     if (!lot) return;
     if (!isAdminMode && role === "client" && lot.status !== "open_space") setModalLotId(lot.id);
@@ -244,7 +246,7 @@ export default function InteractiveBlueprint({ mode = "auto" }) {
       lot,
       ...current.filter((item) => item.id !== lot.id),
     ].slice(0, 6));
-  };
+  }, [isAdminMode, role]);
 
   const setCurrentLots = (nextLots) => {
     setLotsByBlueprint((current) => ({
@@ -297,6 +299,7 @@ export default function InteractiveBlueprint({ mode = "auto" }) {
 
   useEffect(() => {
     if (!selectedBlueprint?.id || isEditMode) return;
+    if (loadedLotVersions.current.get(selectedBlueprint.id) === refreshVersion) return;
 
     let isMounted = true;
 
@@ -310,6 +313,7 @@ export default function InteractiveBlueprint({ mode = "auto" }) {
           ...current,
           [selectedBlueprint.id]: response.data.map((lot) => normalizeLot(lot, selectedBlueprint)),
         }));
+        loadedLotVersions.current.set(selectedBlueprint.id, refreshVersion);
       } catch {
         if (isMounted) {
           setLotsError("Unable to refresh lot records. Displayed map data may be outdated.");
@@ -327,7 +331,7 @@ export default function InteractiveBlueprint({ mode = "auto" }) {
     return () => {
       isMounted = false;
     };
-  }, [selectedBlueprint, isEditMode]);
+  }, [selectedBlueprint?.id, selectedBlueprint, isEditMode, refreshVersion]);
 
   const handleImageSelected = async (file) => {
     if (uploadInFlight.current) return;
@@ -450,13 +454,10 @@ export default function InteractiveBlueprint({ mode = "auto" }) {
     setRequestMessage("");
 
     try {
-      await api.post("reservation-requests/", { lot_id: lot.id });
-      setRequestMessage("Reservation request sent for approval.");
-      // The reservation endpoint persists this status; clients cannot PATCH admin lot fields.
-      setCurrentLots(lots.map((item) => item.id === lot.id ? { ...item, status: "pending" } : item));
-      selectLot({ ...lot, status: "pending" });
+      await api.post("property-trippings/", { lot_id: lot.id });
+      setRequestMessage("Property tripping request submitted. We will notify you when an agent is assigned.");
     } catch (error) {
-      setRequestMessage(error.response?.data?.detail || "Unable to send reservation request.");
+      setRequestMessage(error.response?.data?.detail || "Unable to send the tripping request.");
     } finally {
       setIsRequesting(false);
     }
@@ -663,6 +664,8 @@ export default function InteractiveBlueprint({ mode = "auto" }) {
               onRequestReservation={requestReservation}
             />
           </section>
+
+          <AvailableLotsDirectory refreshVersion={refreshVersion} />
 
           <section className="recent-lots-panel">
             <div className="recent-lots-heading">

@@ -23,7 +23,7 @@ test("totals render before the forecast and remain visible during refresh", asyn
   let resolveForecast;
   const forecast = new Promise((resolve) => { resolveForecast = resolve; });
   api.get.mockImplementation((url) => url.startsWith("sales-predictions/") ? forecast : Promise.resolve({
-    data: url === "sales-transactions/" ? [] : { summary: { total_sales: 27 }, as_of_date: "2026-10-29" },
+    data: url === "sales-transactions/" || url.startsWith("subdivisions/") ? [] : { summary: { total_sales: 27 }, as_of_date: "2026-10-29" },
   }));
   const render = () => root.render(<AuthContext.Provider value={{ user: { id: 1, role: "admin" } }}><SalesDashboard /></AuthContext.Provider>);
   try {
@@ -56,10 +56,10 @@ test("Strict Mode shares in-flight requests and refresh starts fresh requests", 
   const render = () => root.render(<React.StrictMode><AuthContext.Provider value={{ user: { id: 1, role: "admin" } }}><SalesDashboard /></AuthContext.Provider></React.StrictMode>);
   try {
     await act(async () => render());
-    expect(api.get).toHaveBeenCalledTimes(3);
+    expect(api.get).toHaveBeenCalledTimes(4);
     mockRefreshVersion = 1;
     await act(async () => render());
-    expect(api.get).toHaveBeenCalledTimes(6);
+    expect(api.get).toHaveBeenCalledTimes(8);
   } finally {
     await act(async () => root.unmount());
     mockRefreshVersion = 0;
@@ -75,7 +75,7 @@ test("five sales values share a fitted size when an amount exceeds its card widt
     return this.textContent.includes("PHP") || this.textContent.includes("₱") ? 180 : 80;
   });
   api.get.mockImplementation((url) => Promise.resolve({ data: url === "sales-transactions/" ? [] :
-    url.startsWith("sales-predictions/") ? {} : { summary: { total_sales: 27, total_contract_price: 123456789 }, as_of_date: "2026-10-29" } }));
+    url.startsWith("subdivisions/") ? [] : url.startsWith("sales-predictions/") ? {} : { summary: { total_sales: 27, total_contract_price: 123456789 }, as_of_date: "2026-10-29" } }));
   try {
     await act(async () => root.render(<AuthContext.Provider value={{ user: { id: 1, role: "admin" } }}><SalesDashboard /></AuthContext.Provider>));
     const grid = host.querySelector(".sales-summary-grid");
@@ -86,6 +86,33 @@ test("five sales values share a fitted size when an amount exceeds its card widt
     await act(async () => root.unmount());
     clientWidth.mockRestore();
     scrollWidth.mockRestore();
+    delete global.IS_REACT_ACT_ENVIRONMENT;
+  }
+});
+
+test("subdivision selection requests an isolated forecast and exposes company-wide default", async () => {
+  global.IS_REACT_ACT_ENVIRONMENT = true;
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  api.get.mockClear();
+  api.get.mockImplementation((url) => Promise.resolve({ data:
+    url === "sales-transactions/" ? [] :
+    url.startsWith("subdivisions/") ? [{ id: 7, name: "Cotta" }, { id: 8, name: "St. Jude" }] :
+    url.startsWith("sales-predictions/") ? { scope: { label: "scope" } } :
+    { summary: {}, as_of_date: "2026-12-07" }
+  }));
+  try {
+    await act(async () => root.render(<AuthContext.Provider value={{ user: { id: 1, role: "admin" } }}><SalesDashboard /></AuthContext.Provider>));
+    const selector = host.querySelector("#sales-forecast-subdivision");
+    expect(selector.textContent).toContain("All Subdivisions (Company-Wide)");
+    expect(selector.textContent).toContain("Cotta");
+    await act(async () => {
+      selector.value = "7";
+      selector.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(api.get).toHaveBeenCalledWith("sales-predictions/?period=monthly&subdivision_id=7");
+  } finally {
+    await act(async () => root.unmount());
     delete global.IS_REACT_ACT_ENVIRONMENT;
   }
 });

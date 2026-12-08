@@ -4,64 +4,34 @@ import api from "../../api";
 import { AuthContext } from "../../context/AuthContext";
 import PropertyTrippings, { getAgentProposalCounts, getAgentProposalRows } from "./PropertyTrippings";
 
-jest.mock("../../api", () => ({ get: jest.fn(), post: jest.fn(), patch: jest.fn() }));
-
-let host;
-let root;
-beforeEach(() => {
-  jest.clearAllMocks();
-  global.IS_REACT_ACT_ENVIRONMENT = true;
-  host = document.createElement("div"); document.body.appendChild(host); root = createRoot(host);
-});
+jest.mock("../../api", () => ({ get: jest.fn(), patch: jest.fn() }));
+let host; let root;
+beforeEach(() => { jest.clearAllMocks(); global.IS_REACT_ACT_ENVIRONMENT = true; host = document.createElement("div"); document.body.appendChild(host); root = createRoot(host); });
 afterEach(async () => { await act(async () => root.unmount()); host.remove(); delete global.IS_REACT_ACT_ENVIRONMENT; });
+const trip = { id: 8, reservation: null, client_name: "Client One", assigned_agent_name: "Agent One", subdivision: "Green Hills", block_number: "B1", lot_number: 7, property_price: "120000.00", proposed_date: "2027-01-10", proposed_time: "10:30:00", meeting_location: "Main gate", instructions: "Bring ID", created_at: "2026-12-08T00:00:00Z", status: "pending_confirmation", history: [] };
 
-const trip = { id: 8, reservation: 3, client_name: "Client One", assigned_agent_name: "Agent One",
-  subdivision: "Green Hills", block_number: "B1", lot_number: 7, proposed_date: "2027-01-10",
-  proposed_time: "10:30:00", meeting_location: "Main gate", instructions: "Bring ID",
-  status: "pending_confirmation", history: [] };
-
-test("client can view and confirm an agent proposal", async () => {
-  api.get.mockResolvedValue({ data: [trip] });
-  api.patch.mockResolvedValue({ data: { ...trip, status: "confirmed" } });
+test("client can accept or decline the proposed schedule", async () => {
+  api.get.mockResolvedValue({ data: [trip] }); api.patch.mockResolvedValue({ data: { ...trip, status: "confirmed" } });
   await act(async () => root.render(<AuthContext.Provider value={{ user: { id: 4, role: "client" } }}><PropertyTrippings /></AuthContext.Provider>));
-  expect(host.textContent).toContain("Green Hills");
   expect(host.textContent).toContain("Waiting for Client Response");
-  const confirm = [...host.querySelectorAll("button")].find((button) => button.textContent === "Confirm schedule");
-  await act(async () => confirm.click());
+  const accept = [...host.querySelectorAll("button")].find((button) => button.textContent === "Accept Schedule");
+  await act(async () => accept.click());
   expect(api.patch).toHaveBeenCalledWith("property-trippings/8/", { action: "confirm" });
 });
 
-test("agent proposal filters use existing statuses and sort unresolved proposals last", async () => {
-  const rows = [
-    { ...trip, id: 1, subdivision: "Waiting", status: "pending_confirmation" },
-    { ...trip, id: 2, subdivision: "Reschedule", status: "reschedule_requested" },
-    { ...trip, id: 3, subdivision: "Accepted", status: "confirmed" },
-    { ...trip, id: 4, subdivision: "Completed", status: "completed" },
-  ];
-  expect(getAgentProposalRows(rows).map((row) => row.status)).toEqual(["confirmed", "completed", "pending_confirmation", "reschedule_requested"]);
-  expect(getAgentProposalRows(rows, "accepted").map((row) => row.id)).toEqual([3]);
-  expect(getAgentProposalRows(rows, "waiting").map((row) => row.id)).toEqual([1]);
-  expect(getAgentProposalCounts(rows)).toEqual({ all: 4, accepted: 1, waiting: 1 });
-
-  api.get.mockImplementation((url) => Promise.resolve({ data: url.startsWith("property-trippings/") ? rows : [] }));
+test("agent sees requests needing schedules before accepted requests", async () => {
+  const rows = [{ ...trip, id: 1, status: "requested", proposed_date: null }, { ...trip, id: 2, status: "declined" }, { ...trip, id: 3, status: "confirmed" }, { ...trip, id: 4, status: "pending_confirmation" }];
+  expect(getAgentProposalRows(rows).map((row) => row.status)).toEqual(["requested", "declined", "confirmed", "pending_confirmation"]);
+  expect(getAgentProposalCounts(rows)).toEqual({ all: 4, requested: 2, accepted: 1, waiting: 1 });
+  api.get.mockResolvedValue({ data: rows });
   await act(async () => root.render(<AuthContext.Provider value={{ user: { id: 2, role: "agent" } }}><PropertyTrippings /></AuthContext.Provider>));
-  const headings = () => [...host.querySelectorAll(".tripping-card h2")].map((node) => node.textContent);
-  expect(headings()[0]).toContain("Accepted");
-  expect(headings().at(-1)).toContain("Reschedule");
-  const acceptedFilter = [...host.querySelectorAll(".tripping-agent-filters button")].find((button) => button.textContent.includes("Accepted"));
-  await act(async () => acceptedFilter.click());
-  expect(headings()).toHaveLength(1);
-  expect(headings()[0]).toContain("Accepted");
-  expect(host.textContent).not.toContain("Reschedule Requested");
-});
-
-test("assigned agent only receives approved unscheduled reservations in proposal selector", async () => {
-  api.get.mockImplementation((url) => Promise.resolve({ data: url.startsWith("property-trippings/") ? [] : [
-    { id: 3, status: "approved", assigned_agent: 2, client_username: "Client One", lot: { subdivision_name: "Green Hills", block: "B1", lot_number: 7 } },
-    { id: 4, status: "pending", assigned_agent: 2, client_username: "Client Two", lot: {} },
-  ] }));
-  await act(async () => root.render(<AuthContext.Provider value={{ user: { id: 2, role: "agent" } }}><PropertyTrippings /></AuthContext.Provider>));
-  expect(host.querySelectorAll("select option")).toHaveLength(2);
+  expect(host.textContent).toContain("Needs Schedule"); expect(host.textContent).toContain("Request Reservation");
+  expect(host.querySelector(".tripping-page-agent")).not.toBeNull();
+  expect(host.querySelector(".tripping-card-identity h2").textContent).toContain("Green Hills");
+  expect(host.querySelector(".tripping-schedule time")).not.toBeNull();
   expect(host.textContent).toContain("Client One");
-  expect(host.textContent).not.toContain("Client Two");
+  expect(host.textContent).toContain("Agent One");
+  expect(host.textContent).toContain("120000.00");
+  expect(host.textContent).toContain("Main gate");
+  expect(host.textContent).toContain("Bring ID");
 });

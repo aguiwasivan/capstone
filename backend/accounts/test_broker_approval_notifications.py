@@ -40,6 +40,13 @@ class BrokerApprovalNotificationTests(TestCase):
         for expected in ['Imari Calado', 'Ivan Aguiwas', 'Block 1', 'Lot 13', 'ST. JUDE-4B', 'UTC']:
             self.assertIn(expected, message)
         self.assertEqual(Notification.objects.filter(user=self.client, title='Reservation approved').count(), 1)
+        self.api.force_authenticate(self.admin)
+        notification = self.api.get('/api/notifications/').data[0]
+        self.assertEqual(notification['notification_type'], 'reservation')
+        self.assertEqual(notification['details']['client_name'], 'Ivan Aguiwas')
+        self.assertEqual(notification['details']['broker_name'], 'Imari Calado')
+        self.assertEqual(notification['details']['subdivision'], 'ST. JUDE-4B')
+        self.assertEqual(notification['details']['reservation_status'], 'approved')
 
     @patch('accounts.views.sync_blueprint_lot_status')
     def test_non_broker_approval_does_not_notify_admin(self, _sync):
