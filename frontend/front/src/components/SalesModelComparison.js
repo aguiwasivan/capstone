@@ -2,6 +2,7 @@ import { memo, useMemo } from "react";
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { forecastRows, forecastSummary, monthLabel, peso, salesValue } from "./salesForecastUtils";
 import "./SalesModelComparison.css";
+import { buildSalesYAxis } from "../utils/salesChartScale";
 
 export const CONNECT_SALES_GAPS = true;
 
@@ -33,6 +34,10 @@ function SalesModelComparison({ predictions }) {
       data_source: sourceByPeriod.get(row.period) || null,
     }));
   }, [comparison.line_chart, predictions?.history]);
+  const salesAxis = useMemo(
+    () => buildSalesYAxis(rows, ["actual", "random_forest"]),
+    [rows]
+  );
   const { latest, predicted, difference } = forecastSummary(rows, comparison);
   const metrics = comparison.metrics?.[comparison.selected_model] || {};
   const limitation = comparison.data_limitation_message || predictions?.data_limitation_message;
@@ -63,7 +68,7 @@ function SalesModelComparison({ predictions }) {
               <LineChart data={rows} margin={{ top: 18, right: 24, bottom: 12, left: 4 }} accessibilityLayer>
                 <CartesianGrid stroke="#e2e8f0" strokeDasharray="3 5" vertical={false} />
                 <XAxis dataKey="period" tickFormatter={monthLabel} minTickGap={30} interval="preserveStartEnd" padding={{ left: 12, right: 16 }} height={44} tickMargin={12} tick={{ fontSize: 12, fill: "#64748b" }} tickLine={false} axisLine={false} />
-                <YAxis tickFormatter={(value) => peso(value, true)} width={76} tickMargin={8} domain={[0, "auto"]} tick={{ fontSize: 12, fill: "#64748b" }} tickLine={false} axisLine={false} />
+                <YAxis scale={salesAxis.scale} tickFormatter={(value) => peso(value, true)} width={76} tickMargin={8} domain={[0, "auto"]} tick={{ fontSize: 12, fill: "#64748b" }} tickLine={false} axisLine={false} />
                 <Tooltip content={<ForecastTooltip />} filterNull={false} cursor={{ stroke: "#94a3b8", strokeDasharray: "4 4" }} />
                 <Line type="linear" dataKey="actual" name="Actual sales" stroke="#15803d" strokeWidth={2.5} dot={{ r: 3, fill: "#15803d", stroke: "#fff", strokeWidth: 1.5 }} activeDot={{ r: 5 }} connectNulls={CONNECT_SALES_GAPS} isAnimationActive={false} />
                 <Line type="linear" dataKey="forecastLine" name="Random Forest forecast" stroke="#ea580c" strokeWidth={3} strokeDasharray="7 5" dot={<ForecastDot />} activeDot={<ForecastDot />} connectNulls={CONNECT_SALES_GAPS} isAnimationActive={false} />

@@ -170,6 +170,8 @@ class PredictionTests(TestCase):
     def test_sale_uses_assigned_agent(self):
         from sales.serializers import SaleTransactionSerializer
         reservation = self.request(status='approved', assigned_agent=self.agent)
+        reservation.moved_to_sales_at = timezone.now()
+        reservation.save(update_fields=['moved_to_sales_at'])
         serializer = SaleTransactionSerializer(data={'reservation': reservation.pk, 'project': self.project.name,
             'total_contract_price': '1000', 'sale_date': str(timezone.localdate())})
         self.assertTrue(serializer.is_valid(), serializer.errors)

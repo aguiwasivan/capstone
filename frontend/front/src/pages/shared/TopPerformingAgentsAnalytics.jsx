@@ -17,6 +17,8 @@ import {
 } from "recharts";
 import useAnalyticsGet from "../../hooks/useAnalyticsGet";
 import AnalyticsSkeleton from "./AnalyticsSkeleton";
+import { peso } from "../../components/salesForecastUtils";
+import { buildSalesYAxis } from "../../utils/salesChartScale";
 
 const emptyFilters = {
   start_date: "",
@@ -118,6 +120,10 @@ export default function TopPerformingAgentsAnalytics({ embedded = false }) {
   const monthlyLineNames = useMemo(
     () => Array.from(new Map(monthlySalesPerformance.map((item) => [item.user_id, { id: item.user_id, name: item.name }])).values()).slice(0, 6),
     [monthlySalesPerformance]
+  );
+  const monthlySalesAxis = useMemo(
+    () => buildSalesYAxis(monthlyChartData, monthlyLineNames.map((person) => `agent_${person.id}`)),
+    [monthlyChartData, monthlyLineNames]
   );
   const hasData =
     performanceData.some((item) => item.total_sales_amount || item.reservations_handled || item.completed_sales) ||
@@ -393,8 +399,8 @@ export default function TopPerformingAgentsAnalytics({ embedded = false }) {
               <LineChart data={monthlyChartData}>
                 <CartesianGrid strokeDasharray="3 3" />
                 <XAxis dataKey="month" tick={{ fontSize: 11 }} />
-                <YAxis />
-                <Tooltip formatter={(value) => formatCurrency(value)} />
+                <YAxis scale={monthlySalesAxis.scale} domain={monthlySalesAxis.domain} tickFormatter={(value) => peso(value, true)} />
+                <Tooltip formatter={(value) => peso(value)} />
                 <Legend />
                 {monthlyLineNames.map((person, index) => (
                   <Line

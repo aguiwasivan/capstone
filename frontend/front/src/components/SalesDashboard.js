@@ -18,6 +18,9 @@ import "./SalesAnalytics.css";
 import "../pages/shared/SalesTransactions.css";
 import AnalyticsSkeleton from "../pages/shared/AnalyticsSkeleton";
 
+import { peso } from './salesForecastUtils';
+import { buildSalesYAxis } from '../utils/salesChartScale';
+
 const commissionByRole = {
   agent: "agent_commission",
   manager: "manager_commission",
@@ -201,6 +204,10 @@ export default function SalesDashboard({
       })),
     [monthlyRows]
   );
+  const monthlySalesAxis = useMemo(
+    () => buildSalesYAxis(monthlyChartRows, ['sales_amount']),
+    [monthlyChartRows]
+  );
 
   // Keep every value the same size while fitting the widest amount in its card.
   useLayoutEffect(() => {
@@ -303,8 +310,8 @@ export default function SalesDashboard({
                 <LineChart data={monthlyChartRows} margin={{ top: 8, right: 14, bottom: 0, left: 0 }}>
                   <CartesianGrid strokeDasharray="3 3" vertical={false} />
                   <XAxis dataKey="period" tick={{ fontSize: 11 }} tickLine={false} axisLine={false} />
-                  <YAxis tickFormatter={money} width={86} tick={{ fontSize: 11 }} tickLine={false} axisLine={false} />
-                  <Tooltip formatter={(value) => money(value)} labelFormatter={(label) => `Month: ${label}`} />
+                  <YAxis scale={monthlySalesAxis.scale} domain={monthlySalesAxis.domain} tickFormatter={(value) => peso(value, true)} width={86} tick={{ fontSize: 11 }} tickLine={false} axisLine={false} />
+                  <Tooltip formatter={(value) => peso(value)} labelFormatter={(label) => `Month: ${label}`} />
                   <Line
                     type="monotone"
                     dataKey="sales_amount"

@@ -76,3 +76,100 @@
   .tripping-page-agent .tripping-details p { grid-template-columns: 88px minmax(0, 1fr); gap: 6px; }
   .tripping-page-agent .tripping-actions button { width: 100%; }
 }
+
+/* Compact management cards: keep assignment controls secondary to request details. */
+:is(.tripping-page-admin, .tripping-page-manager, .tripping-page-broker) { gap: 16px; min-width: 0; }
+:is(.tripping-page-admin, .tripping-page-manager, .tripping-page-broker) .tripping-list { gap: 12px; }
+:is(.tripping-page-admin, .tripping-page-manager, .tripping-page-broker) .tripping-card {
+  gap: 14px;
+  padding: 18px 20px;
+  border-radius: 13px;
+  box-shadow: 0 5px 18px rgba(20, 83, 45, .045);
+}
+:is(.tripping-page-admin, .tripping-page-manager, .tripping-page-broker) .tripping-card-head {
+  align-items: center;
+  padding-bottom: 12px;
+  border-bottom: 1px solid #edf2ef;
+}
+:is(.tripping-page-admin, .tripping-page-manager, .tripping-page-broker) .tripping-card h2 {
+  margin: 0;
+  color: #17324d;
+  font-size: 16px;
+  line-height: 1.35;
+}
+:is(.tripping-page-admin, .tripping-page-manager, .tripping-page-broker) .tripping-status {
+  padding: 4px 8px;
+  font-size: 9px;
+  letter-spacing: .025em;
+}
+:is(.tripping-page-admin, .tripping-page-manager, .tripping-page-broker) .tripping-details {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px 28px;
+}
+:is(.tripping-page-admin, .tripping-page-manager, .tripping-page-broker) .tripping-details p {
+  grid-template-columns: minmax(105px, 125px) minmax(0, 1fr);
+  align-items: baseline;
+  gap: 9px;
+  color: #64748b;
+  font-size: 12px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+:is(.tripping-page-admin, .tripping-page-manager, .tripping-page-broker) .tripping-details b {
+  color: #334155;
+  font-size: 11px;
+}
+:is(.tripping-page-admin, .tripping-page-manager) .tripping-action-box {
+  grid-template-columns: minmax(240px, 1fr) auto;
+  align-items: end;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid #e7efe9;
+  background: #f7faf8;
+}
+:is(.tripping-page-admin, .tripping-page-manager) .tripping-action-box select {
+  min-height: 40px;
+  padding: 8px 11px;
+  font-size: 12px;
+}
+:is(.tripping-page-admin, .tripping-page-manager) .tripping-action-box button {
+  min-width: 150px;
+  min-height: 40px;
+  padding: 8px 16px;
+  font-size: 12px;
+}
+:is(.tripping-page-admin, .tripping-page-manager, .tripping-page-broker) .tripping-actions {
+  gap: 8px;
+  padding-top: 1px;
+}
+:is(.tripping-page-admin, .tripping-page-manager, .tripping-page-broker) .tripping-actions button {
+  min-height: 36px;
+  padding: 8px 13px;
+  font-size: 12px;
+}
+:is(.tripping-page-admin, .tripping-page-manager, .tripping-page-broker) .tripping-actions .danger {
+  border: 1px solid #fecaca;
+  background: #fff;
+  color: #b91c1c;
+}
+:is(.tripping-page-admin, .tripping-page-manager, .tripping-page-broker) details {
+  padding-top: 10px;
+  border-top: 1px solid #edf2ef;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+@media (max-width: 760px) {
+  :is(.tripping-page-admin, .tripping-page-manager, .tripping-page-broker) .tripping-card { padding: 15px; }
+  :is(.tripping-page-admin, .tripping-page-manager, .tripping-page-broker) .tripping-details { grid-template-columns: 1fr; }
+  :is(.tripping-page-admin, .tripping-page-manager) .tripping-action-box { grid-template-columns: 1fr; }
+  :is(.tripping-page-admin, .tripping-page-manager) .tripping-action-box button { width: 100%; }
+}
+
+@media (max-width: 480px) {
+  :is(.tripping-page-admin, .tripping-page-manager, .tripping-page-broker) .tripping-details p {
+    grid-template-columns: 96px minmax(0, 1fr);
+    gap: 7px;
+  }
+  :is(.tripping-page-admin, .tripping-page-manager, .tripping-page-broker) .tripping-actions button { width: 100%; }
+}

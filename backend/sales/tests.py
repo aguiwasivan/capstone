@@ -2,6 +2,7 @@ from datetime import date
 from decimal import Decimal
 from unittest.mock import patch
 
+from django.utils import timezone
 from rest_framework.test import APITestCase
 
 from accounts.models import Lot, ReservationRequest, SaleTransaction, Subdivision, User
@@ -142,6 +143,7 @@ class ApprovingBrokerAssignmentTests(APITestCase):
             status='approved',
             reviewed_by=reviewer,
             assigned_agent=self.agent,
+            moved_to_sales_at=timezone.now(),
         )
 
     def sale_payload(self, reservation, **overrides):
@@ -265,7 +267,7 @@ class SalesPredictionAnalyticsTests(APITestCase):
         self.assertIsNotNone(comparison['line_chart'][-1]['random_forest'])
         self.assertGreater(Decimal(data['forecast'][0]['predicted_agent_commission']), 0)
 
-    def test_current_month_is_excluded_from_completed_history_and_forecast_training(self):
+    def test_current_month_actual_is_displayed_but_excluded_from_forecast_training(self):
         SaleTransaction.objects.create(
             agent=self.agent, project='Current month sale', sale_date=date(2025, 9, 7),
             total_contract_price=Decimal('123456.78'), agent_commission=Decimal('1234.56'),
@@ -273,25 +275,51 @@ class SalesPredictionAnalyticsTests(APITestCase):
         with patch('sales.views.random_forest_predict_value', wraps=random_forest_predict_value) as predict:
             data = self.client.get('/api/sales-predictions/').data
 
-        latest_completed = data['history'][-1]
-        self.assertEqual(latest_completed['period'], '2025-08')
-        self.assertFalse(latest_completed['is_month_to_date'])
-        self.assertEqual(data['model_comparison']['line_chart'][-7]['period'], '2025-08')
+        current_actual = data['history'][-1]
+        self.assertEqual(current_actual['period'], '2025-09')
+        self.assertEqual(current_actual['total_sales'], 1)
+        self.assertEqual(current_actual['total_contract_price'], '123456.78')
+        self.assertTrue(current_actual['is_month_to_date'])
+        self.assertEqual(data['model_comparison']['line_chart'][-7]['period'], '2025-09')
         self.assertEqual(data['forecast'][0]['period'], '2025-10')
         self.assertNotIn('2025-09', [row['period'] for row in data['forecast']])
         # The first recursive forecast starts from eight completed months; the
-        # partial ninth month is excluded from monthly history and training.
+        # partial ninth month is displayed but excluded from model training.
         self.assertEqual(len(predict.call_args_list[0].args[0]), 8)
 
-    def test_absent_current_month_is_not_added_to_completed_history(self):
+    def test_absent_current_month_is_displayed_as_zero_month_to_date(self):
         data = self.client.get('/api/sales-predictions/').data
-        latest_completed = data['history'][-1]
-        self.assertEqual(latest_completed['period'], '2025-08')
-        self.assertFalse(latest_completed['is_month_to_date'])
+        current_actual = data['history'][-1]
+        self.assertEqual(current_actual['period'], '2025-09')
+        self.assertEqual(current_actual['total_sales'], 0)
+        self.assertEqual(current_actual['total_contract_price'], '0.00')
+        self.assertTrue(current_actual['is_month_to_date'])
         periods = [row['period'] for row in data['model_comparison']['line_chart']]
         self.assertEqual(periods[-7:], [
-            '2025-08', '2025-10', '2025-11', '2025-12', '2026-01', '2026-02', '2026-03',
+            '2025-09', '2025-10', '2025-11', '2025-12', '2026-01', '2026-02', '2026-03',
         ])
+
+    def test_current_month_actual_includes_all_recorded_transactions_in_month(self):
+        SaleTransaction.objects.create(
+            agent=self.agent, project='Later current-month sale', sale_date=date(2025, 9, 30),
+            total_contract_price=Decimal('999999.00'),
+        )
+        with patch('sales.views.timezone.localdate', return_value=date(2025, 9, 7)):
+            data = self.client.get('/api/sales-predictions/').data
+
+        current_actual = data['history'][-1]
+        self.assertEqual(current_actual['period'], '2025-09')
+        self.assertEqual(current_actual['total_sales'], 1)
+        self.assertEqual(current_actual['total_contract_price'], '999999.00')
+
+    def test_actual_history_excludes_transactions_from_future_calendar_months(self):
+        SaleTransaction.objects.create(
+            agent=self.agent, project='Next-month sale', sale_date=date(2025, 10, 1),
+            total_contract_price=Decimal('999999.00'),
+        )
+        data = self.client.get('/api/sales-predictions/').data
+
+        self.assertNotIn('2025-10', [row['period'] for row in data['history']])
 
     def test_forecast_calendar_ranges_exclude_current_month_and_cross_years(self):
         scenarios = [
@@ -307,6 +335,8 @@ class SalesPredictionAnalyticsTests(APITestCase):
                 self.assertEqual([row['period'] for row in data['forecast']], expected_periods)
                 self.assertEqual(len(data['forecast']), 6)
                 self.assertNotIn(today.strftime('%Y-%m'), expected_periods)
+                self.assertEqual(data['history'][-1]['period'], today.strftime('%Y-%m'))
+                self.assertTrue(data['history'][-1]['is_month_to_date'])
     def test_demonstration_sales_are_identified_without_changing_actual_values(self):
         sale = SaleTransaction.objects.get(agent=self.agent, sale_date__month=1)
         sale.notes = 'CITYFAVOR_DUMMY_SALE_V1:{"test": true}'

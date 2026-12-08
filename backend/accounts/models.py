@@ -226,6 +226,14 @@ class ReservationRequest(models.Model):
     )
     created_at = models.DateTimeField(auto_now_add=True)
     reviewed_at = models.DateTimeField(null=True, blank=True)
+    moved_to_sales_at = models.DateTimeField(null=True, blank=True)
+    moved_to_sales_by = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='sales_eligible_reservations',
+    )
 
     class Meta:
         ordering = ['-created_at']
@@ -417,6 +425,13 @@ class SaleTransaction(models.Model):
 
     class Meta:
         ordering = ['-sale_date', '-created_at']
+        constraints = [
+            models.UniqueConstraint(
+                fields=['reservation'],
+                condition=models.Q(reservation__isnull=False),
+                name='unique_sale_per_reservation',
+            ),
+        ]
 
     def __str__(self):
         return f'{self.project} - {self.total_contract_price}'

@@ -179,26 +179,30 @@ class SaleTransactionSerializer(serializers.ModelSerializer):
 
         return validated_data
 
-    def apply_reservation_link(self, validated_data, instance=None):
-        if validated_data.get('reservation') or instance:
-            return validated_data
+    def validate(self, attrs):
+        attrs = super().validate(attrs)
+        reservation = attrs.get('reservation', self.instance.reservation if self.instance else None)
+        if not reservation:
+            return attrs
 
-        lot = validated_data.get('lot')
-        client = validated_data.get('client')
-        if not lot or not client:
-            return validated_data
+        if reservation.status != 'approved':
+            raise serializers.ValidationError({'reservation': 'Only approved reservations can be recorded as sales.'})
+        if not reservation.moved_to_sales_at:
+            raise serializers.ValidationError({'reservation': 'Move this approved reservation to Sales before recording it.'})
 
-        reservation = (
-            ReservationRequest.objects
-            .filter(lot=lot, client=client, status='approved')
-            .order_by('-reviewed_at', '-created_at')
-            .first()
-        )
-        if reservation:
-            validated_data['reservation'] = reservation
+        linked_sales = reservation.sales.all()
+        if self.instance:
+            linked_sales = linked_sales.exclude(pk=self.instance.pk)
+        if linked_sales.exists():
+            raise serializers.ValidationError({'reservation': 'This reservation already has a sales transaction.'})
 
-        return validated_data
-
+        lot = attrs.get('lot')
+        client = attrs.get('client')
+        if lot and lot.pk != reservation.lot_id:
+            raise serializers.ValidationError({'lot': 'The lot must match the selected reservation.'})
+        if client and client.pk != reservation.client_id:
+            raise serializers.ValidationError({'client': 'The client must match the selected reservation.'})
+        return attrs
     def apply_reservation_details(self, validated_data):
         reservation = validated_data.get('reservation')
         if not reservation:
@@ -219,7 +223,6 @@ class SaleTransactionSerializer(serializers.ModelSerializer):
     def create(self, validated_data):
         validated_data = self.apply_reservation_details(validated_data)
         validated_data = self.apply_commission_percentages(validated_data)
-        validated_data = self.apply_reservation_link(validated_data)
         reservation = validated_data.get('reservation')
         validated_data['broker'] = self.approving_broker(reservation)
         if reservation and reservation.assigned_agent_id:

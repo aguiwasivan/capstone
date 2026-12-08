@@ -59,3 +59,11 @@ class LeanReadEndpointTests(APITestCase):
         self.assertEqual(trippings.data, {'count': 1})
         self.assertLessEqual(len(notification_queries), 1)
         self.assertLessEqual(len(tripping_queries), 1)
+
+    def test_property_tripping_list_uses_two_bounded_queries(self):
+        with CaptureQueriesContext(connection) as queries:
+            response = self.api.get('/api/property-trippings/')
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(response.data), 1)
+        self.assertLessEqual(len(queries), 2)
+        print(f'BENCH property-trippings: queries={len(queries)} records={len(response.data)}')

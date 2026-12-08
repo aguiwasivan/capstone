@@ -1,4 +1,4 @@
-﻿"""Generate explicitly marked demonstration sales on a local SQLite database."""
+"""Generate explicitly marked demonstration sales on a local SQLite database."""
 import calendar
 import csv
 import json
@@ -115,6 +115,9 @@ class Command(BaseCommand):
                            'notes': MARKER + json.dumps(snapshot, sort_keys=True)}
                 for role in rates:
                     payload[role + '_commission_percent'] = str(rates[role])
+                if not reservation.moved_to_sales_at:
+                    reservation.moved_to_sales_at = timezone.now()
+                    reservation.save(update_fields=['moved_to_sales_at'])
                 serializer = SaleTransactionSerializer(data=payload)
                 serializer.is_valid(raise_exception=True)
                 sale = serializer.save()

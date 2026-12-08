@@ -2,6 +2,7 @@ from datetime import date, datetime, timezone as dt_timezone
 from decimal import Decimal
 from unittest.mock import patch
 
+from django.db import IntegrityError, transaction
 from django.test import TestCase, override_settings
 from rest_framework.test import APIClient
 
@@ -65,7 +66,9 @@ class AnalyticsAuditTests(TestCase):
         self.sale(lot=self.lot, client=self.client_user)
         self.assertEqual(build_reservation_analytics({})['summary']['completed_sales_from_reservations'], 1)
         self.sale(lot=self.lot, client=self.client_user, reservation=older)
-        self.sale(lot=self.lot, client=self.client_user, reservation=older)
+        with self.assertRaises(IntegrityError):
+            with transaction.atomic():
+                self.sale(lot=self.lot, client=self.client_user, reservation=older)
         payload = build_reservation_analytics({})
         self.assertEqual(payload['summary']['total_reservations'], 3)
         self.assertEqual(payload['summary']['completed_sales_from_reservations'], 2)

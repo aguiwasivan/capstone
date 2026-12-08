@@ -51,6 +51,13 @@ function getUserName(user) {
   return fullName || user.username || user.email;
 }
 
+function formatCurrency(value) {
+  return `PHP ${Number(value || 0).toLocaleString("en-PH", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })}`;
+}
+
 function normalizeCsvHeader(value) {
   return String(value || "")
     .trim()
@@ -172,13 +179,9 @@ export function filterReservations(reservations, search) {
   return reservations.filter((reservation) => reservationSearchText(reservation).includes(query));
 }
 
-export function eligibleReservations(reservations, sales) {
-  const convertedReservationIds = new Set(
-    (sales || []).map((sale) => sale.reservation).filter(Boolean).map(String)
-  );
+export function eligibleReservations(reservations) {
   return (reservations || []).filter(
-    (reservation) => reservation.status === "approved"
-      && !convertedReservationIds.has(String(reservation.id))
+    (reservation) => reservation.status === "approved" && Boolean(reservation.moved_to_sales_at)
   );
 }
 
@@ -289,13 +292,8 @@ export default function SalesTransactions({ embedded = false }) {
   }, []);
 
   const loadAvailableReservations = () => {
-    Promise.all([
-      api.get("reservation-requests/"),
-      api.get("sales-transactions/"),
-    ])
-      .then(([reservationRes, salesRes]) => {
-        setReservations(eligibleReservations(reservationRes.data, salesRes.data));
-      })
+    api.get("approved-reservations/?state=moved")
+      .then((response) => setReservations(eligibleReservations(response.data)))
       .catch(() => setReservations([]));
   };
 
@@ -557,17 +555,17 @@ export default function SalesTransactions({ embedded = false }) {
     <div className={`role-dashboard${embedded ? " dashboard-sales-content" : ""}`}>
       <PageHeader
         title="Sales Transactions"
-        subtitle="Create completed sales, link approved reservations, and review contract prices and commissions."
+        subtitle="Create completed sales, link reservations moved to Sales, and review contract prices and commissions."
       />
 
-      {!isLoadingSales && !salesError && <div className="role-stat-grid">
+      {!isLoadingSales && !salesError && <div className="role-stat-grid sales-summary-grid">
         <SummaryCard label="Total Sales" value={summary.total_sales || 0} helper="Matching completed transactions" icon="#" />
-        <SummaryCard label="Total Contract Price" value={`PHP ${summary.total_contract_price || 0}`} helper="Closed value" icon="P" />
+        <SummaryCard label="Total Contract Price" value={formatCurrency(summary.total_contract_price)} helper="Closed value" icon="P" />
         {commissionFields.map((field) => (
           <SummaryCard
             key={field.name}
             label={field.label}
-            value={`PHP ${summary[field.amountName] || 0}`}
+            value={formatCurrency(summary[field.amountName])}
             helper="Calculated payout"
             icon="%"
           />
@@ -632,7 +630,7 @@ export default function SalesTransactions({ embedded = false }) {
             <section className="sales-form-section">
               <div className="sales-form-section-heading">
                 <h3>Reservation & Sale Details</h3>
-                <p>Link an approved reservation or record an older sale manually.</p>
+                <p>Link a reservation moved to Sales or record an older sale manually.</p>
               </div>
 
               <label className="sales-field sales-field-full">
@@ -642,7 +640,7 @@ export default function SalesTransactions({ embedded = false }) {
                   <input
                     type="search"
                     role="combobox"
-                    aria-label="Search approved reservations"
+                    aria-label="Search reservations moved to Sales"
                     aria-expanded={reservationDropdownOpen}
                     aria-controls="eligible-reservation-options"
                     autoComplete="off"
@@ -698,7 +696,7 @@ export default function SalesTransactions({ embedded = false }) {
                     </div>
                   )}
                 </div>
-                <small>Choose an approved reservation to automatically connect the client and lot.</small>
+                <small>Choose a reservation moved to Sales to automatically connect the client and lot.</small>
               </label>
 
               {selectedReservation && selectedReservationLot && (

@@ -18,7 +18,12 @@
   grid-template-rows: 30px 24px 1fr;
   align-content: start;
   min-width: 0;
+  min-height: 0;
   padding: 14px 15px;
+}
+.role-dashboard .sales-summary-grid .ui-summary-icon,
+.role-layout .role-dashboard .sales-summary-grid .ui-summary-icon {
+  display: none;
 }
 .role-dashboard .sales-summary-grid .role-stat-card p,
 .role-layout .role-dashboard .sales-summary-grid .role-stat-card p {

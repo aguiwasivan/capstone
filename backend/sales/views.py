@@ -4,7 +4,7 @@ import math
 from functools import lru_cache
 from threading import RLock
 
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.db.models import Count, Q, Sum
 from django.db.models.functions import TruncMonth
 from django.utils import timezone
@@ -13,7 +13,7 @@ from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from accounts.models import BlueprintLot, SaleTransaction, Subdivision
+from accounts.models import BlueprintLot, ReservationRequest, SaleTransaction, Subdivision
 from .serializers import DEMONSTRATION_SALE_MARKER, SaleTransactionSerializer
 
 try:
@@ -500,8 +500,16 @@ def contiguous_observed_suffix(rows, current_period):
 
 
 def build_model_comparison_response(sales):
+    today = timezone.localdate()
+    current_period = today.strftime('%Y-%m')
+    next_month_start = datetime.strptime(
+        next_period_label(current_period, 'monthly', 1), '%Y-%m',
+    ).date()
     if sale_has_status_field():
         sales = sales.filter(status__in=COMPLETED_SALE_STATUSES)
+    # Include every completed transaction recorded for the current calendar
+    # month, while keeping future calendar months out of actual history.
+    sales = sales.filter(sale_date__lt=next_month_start)
     monthly_rows = (
         sales
         .annotate(month=TruncMonth('sale_date'))
@@ -553,7 +561,6 @@ def build_model_comparison_response(sales):
             else 'mixed' if demo_count
             else 'actual'
         )
-    current_period = timezone.localdate().strftime('%Y-%m')
     # Forecast inputs stop at the last completed calendar month. This keeps
     # current/future transactions out of training and represents completed
     # months without transactions as explicit zero observations.
@@ -578,7 +585,20 @@ def build_model_comparison_response(sales):
     for row in actual_history:
         row['is_month_to_date'] = False
 
-    display_history = actual_history
+    current_month = next(
+        (row.copy() for row in history if row['period'] == current_period),
+        {
+            'period': current_period, 'total_sales': 0,
+            'total_contract_price': '0.00', 'agent_commission': '0.00',
+            'manager_commission': '0.00', 'broker_commission': '0.00',
+            'demonstration_sales': 0, 'data_source': 'actual',
+        },
+    )
+    current_month['is_month_to_date'] = True
+    # The chart always ends its actual series at the configured-timezone
+    # current month. This row is the real accumulated total through today;
+    # zero means no completed transactions have been recorded this month.
+    display_history = [*actual_history, current_month]
     # Preserve the existing training semantics: only complete calendar months
     # become Random Forest inputs; current month-to-date is display-only.
     training_history = contiguous_observed_suffix(actual_history, current_period)
@@ -601,7 +621,7 @@ def build_model_comparison_response(sales):
         return {
             'period': 'monthly',
             'history': display_history,
-            'forecast_basis': 'Historical monthly reporting and Random Forest training use completed calendar months only; forecasts begin next month.',
+            'forecast_basis': 'Actual sales include the current month-to-date; Random Forest training uses completed calendar months only and forecasts begin next month.',
             'forecast': [],
             'line_graph': build_line_graph_data(display_history, []),
             'model_comparison': {
@@ -717,7 +737,7 @@ def build_model_comparison_response(sales):
     return {
         'period': 'monthly',
         'history': display_history,
-        'forecast_basis': 'Historical monthly reporting and Random Forest training use completed calendar months only; forecasts begin next month.',
+        'forecast_basis': 'Actual sales include the current month-to-date; Random Forest training uses completed calendar months only and forecasts begin next month.',
         'forecast': forecast,
         'line_graph': line_graph,
         'model_comparison': {
@@ -742,7 +762,7 @@ def build_model_comparison_response(sales):
                 'period_end': forest_metrics.get('period_end'),
                 'chart': forest_metrics.get('predictions', []),
                 'training_records': month_count,
-                'last_training_date': timezone.localdate().isoformat() if forest_next is not None else None,
+                'last_training_date': today.isoformat() if forest_next is not None else None,
                 'last_training_period': training_periods[-1] if training_periods else None,
                 'baseline': 'Naive last-value forecast',
                 'better_than_baseline': (
@@ -777,15 +797,23 @@ class SalesTransactionListCreateView(APIView):
         if permission_error:
             return permission_error
 
-        serializer = SaleTransactionSerializer(data=request.data)
-        serializer.is_valid(raise_exception=True)
         created_by = request.user if request.user.is_authenticated else None
-        with transaction.atomic():
-            sale = serializer.save(created_by=created_by)
-            validation_error = validate_sale_conversion(sale, exclude_sale_id=sale.pk)
-            if validation_error:
-                raise ValidationError({'detail': validation_error})
-            apply_sale_conversion(sale)
+        try:
+            with transaction.atomic():
+                reservation_id = request.data.get('reservation')
+                if reservation_id not in [None, '']:
+                    reservation = ReservationRequest.objects.select_for_update().filter(pk=reservation_id).first()
+                    if not reservation:
+                        raise ValidationError({'reservation': 'Reservation not found.'})
+                serializer = SaleTransactionSerializer(data=request.data)
+                serializer.is_valid(raise_exception=True)
+                sale = serializer.save(created_by=created_by)
+                validation_error = validate_sale_conversion(sale, exclude_sale_id=sale.pk)
+                if validation_error:
+                    raise ValidationError({'detail': validation_error})
+                apply_sale_conversion(sale)
+        except IntegrityError:
+            raise ValidationError({'reservation': 'This reservation already has a sales transaction.'})
         return Response(SaleTransactionSerializer(sale).data, status=status.HTTP_201_CREATED)
 
 

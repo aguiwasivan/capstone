@@ -21,28 +21,36 @@ export default function PropertyTrippings() {
   const [state, setState] = useState({ loading: true, busy: false, error: "", message: "" });
   const refreshVersion = useAnalyticsRefresh();
 
-  const load = useCallback(async () => {
+  const loadTrippings = useCallback(async () => {
     setState((value) => ({ ...value, loading: true, error: "" }));
     try {
       const params = new URLSearchParams(Object.entries(filters).filter(([, value]) => value));
-      const monitor = ["admin", "manager", "broker"].includes(role);
-      const [trippings, subdivisions, agents] = await Promise.all([
-        api.get(`property-trippings/${params.size ? `?${params}` : ""}`),
-        monitor ? api.get("subdivisions/") : Promise.resolve({ data: [] }),
-        monitor ? api.get("reservation-agents/") : Promise.resolve({ data: [] }),
-      ]);
-      setRows(trippings.data || []); setOptions({ subdivisions: subdivisions.data || [], agents: agents.data || [] });
+      const trippings = await api.get(`property-trippings/${params.size ? `?${params}` : ""}`);
+      setRows(trippings.data || []);
       setState((value) => ({ ...value, loading: false }));
     } catch (error) { setState((value) => ({ ...value, loading: false, error: errorText(error) })); }
-  }, [filters, role]);
-  useEffect(() => { load(); }, [load, refreshVersion]);
+  }, [filters]);
+  const loadOptions = useCallback(async () => {
+    if (!["admin", "manager", "broker"].includes(role)) return;
+    try {
+      const [subdivisions, agents] = await Promise.all([
+        api.get("subdivisions/"),
+        api.get("reservation-agents/"),
+      ]);
+      setOptions({ subdivisions: subdivisions.data || [], agents: agents.data || [] });
+    } catch (error) {
+      setState((value) => ({ ...value, error: errorText(error) }));
+    }
+  }, [role]);
+  useEffect(() => { loadTrippings(); }, [loadTrippings, refreshVersion]);
+  useEffect(() => { loadOptions(); }, [loadOptions]);
   const updateDraft = (id, name, value) => setDrafts((current) => ({ ...current, [id]: { ...current[id], [name]: value } }));
   const action = async (row, name, payload = {}) => {
     setState((value) => ({ ...value, busy: true, error: "", message: "" }));
     try {
       await api.patch(`property-trippings/${row.id}/`, { action: name, ...payload });
       const messages = { assign_agent: "Agent assignment saved.", schedule: "Schedule sent to the client.", revise: "Revised schedule sent to the client.", confirm: "Schedule accepted.", decline: "Schedule declined.", request_reservation: "Reservation request sent to the broker.", complete: "Property visit marked completed.", cancel: "Tripping request cancelled." };
-      setState((value) => ({ ...value, busy: false, message: messages[name] })); await load();
+      setState((value) => ({ ...value, busy: false, message: messages[name] })); await loadTrippings();
     } catch (error) { setState((value) => ({ ...value, busy: false, error: errorText(error) })); }
   };
   const counts = useMemo(() => getAgentProposalCounts(rows), [rows]);

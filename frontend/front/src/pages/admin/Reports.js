@@ -180,7 +180,7 @@ export default function Reports() {
 
       {message && <p>{message}</p>}
 
-      <div className="role-stat-grid">
+      <div className="role-stat-grid sales-summary-grid">
         <section className="role-stat-card"><p>Total Sales</p><strong>{summary.total_sales || 0}</strong><span>Transactions</span></section>
         <section className="role-stat-card"><p>Total Contract Price</p><strong>{formatCurrency(summary.total_contract_price)}</strong><span>Closed value</span></section>
         <section className="role-stat-card"><p>Agent Commission</p><strong>{formatCurrency(summary.agent_commission)}</strong><span>Total payout</span></section>

@@ -1573,6 +1573,67 @@ class ReservationRequestListCreateView(APIView):
         )
 
 
+class ApprovedReservationListView(APIView):
+    permission_classes = []
+
+    def get(self, request):
+        permission_error = require_admin(request)
+        if permission_error:
+            return permission_error
+
+        state = str(request.query_params.get('state', 'pending')).lower()
+        reservations = ReservationRequest.objects.filter(status='approved').select_related(
+            'lot__subdivision', 'client', 'reviewed_by', 'assigned_agent', 'moved_to_sales_by',
+        )
+        if state == 'pending':
+            reservations = reservations.filter(moved_to_sales_at__isnull=True, sales__isnull=True)
+        elif state == 'moved':
+            reservations = reservations.filter(moved_to_sales_at__isnull=False, sales__isnull=True)
+        elif state == 'all':
+            pass
+        else:
+            return Response(
+                {'detail': 'State must be pending, moved, or all.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        return Response(ReservationRequestSerializer(reservations.distinct(), many=True).data)
+
+
+class ApprovedReservationMoveToSalesView(APIView):
+    permission_classes = []
+
+    def post(self, request, pk):
+        permission_error = require_admin(request)
+        if permission_error:
+            return permission_error
+
+        with transaction.atomic():
+            # Lock only the reservation row. Joining nullable relations here makes
+            # PostgreSQL reject FOR UPDATE on the nullable side of the outer join.
+            reservation = ReservationRequest.objects.select_for_update().filter(pk=pk).first()
+            if not reservation:
+                return Response({'detail': 'Reservation not found.'}, status=status.HTTP_404_NOT_FOUND)
+            if reservation.status != 'approved':
+                return Response(
+                    {'detail': 'Only approved reservations can be moved to Sales.'},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            if reservation.sales.exists():
+                return Response(
+                    {'detail': 'This reservation already has a sales transaction.'},
+                    status=status.HTTP_409_CONFLICT,
+                )
+            if reservation.moved_to_sales_at:
+                return Response(
+                    {'detail': 'This reservation has already been moved to Sales.'},
+                    status=status.HTTP_409_CONFLICT,
+                )
+            reservation.moved_to_sales_at = timezone.now()
+            reservation.moved_to_sales_by = request.user
+            reservation.save(update_fields=['moved_to_sales_at', 'moved_to_sales_by'])
+
+        return Response(ReservationRequestSerializer(reservation).data)
+
 class ReservationAgentOptionsView(APIView):
     permission_classes = []
 
@@ -2020,9 +2081,10 @@ class PropertyTrippingDetailView(APIView):
 
 # Workflow v2: a client requests a tripping before any reservation exists.
 def tripping_queryset_for(user):
+    history_rows = PropertyTrippingHistory.objects.select_related('changed_by')
     rows = PropertyTrippingSchedule.objects.select_related(
         'client', 'assigned_agent', 'lot__subdivision', 'reservation', 'proposed_by',
-    ).prefetch_related('history__changed_by')
+    ).prefetch_related(Prefetch('history', queryset=history_rows))
     role = str(getattr(user, 'role', '') or '').lower()
     if role == 'client':
         return rows.filter(client=user)

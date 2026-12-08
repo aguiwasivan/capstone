@@ -14,7 +14,7 @@ export function PageHeader({ title, subtitle, actions }) {
 
 export function SummaryCard({ label, value, helper, icon }) {
   return (
-    <section className="ui-summary-card">
+    <section className="ui-summary-card role-stat-card">
       {icon && <span className="ui-summary-icon">{icon}</span>}
       <p>{label}</p>
       <strong>{value}</strong>

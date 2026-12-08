@@ -35,3 +35,27 @@ test("agent sees requests needing schedules before accepted requests", async () 
   expect(host.textContent).toContain("Main gate");
   expect(host.textContent).toContain("Bring ID");
 });
+
+test("admin tripping rows render without waiting for filter option requests", async () => {
+  let resolveSubdivisions;
+  let resolveAgents;
+  const subdivisions = new Promise((resolve) => { resolveSubdivisions = resolve; });
+  const agents = new Promise((resolve) => { resolveAgents = resolve; });
+  api.get.mockImplementation((url) => {
+    if (url.startsWith("property-trippings/")) return Promise.resolve({ data: [trip] });
+    if (url === "subdivisions/") return subdivisions;
+    if (url === "reservation-agents/") return agents;
+    return Promise.resolve({ data: [] });
+  });
+
+  await act(async () => root.render(<AuthContext.Provider value={{ user: { id: 1, role: "admin" } }}><PropertyTrippings /></AuthContext.Provider>));
+
+  expect(host.textContent).toContain("Client One");
+  expect(host.textContent).not.toContain("Loading property tripping requests...");
+  expect(api.get).toHaveBeenCalledWith("property-trippings/");
+
+  await act(async () => {
+    resolveSubdivisions({ data: [{ id: 1, name: "Green Hills" }] });
+    resolveAgents({ data: [{ id: 2, name: "Agent One" }] });
+  });
+});

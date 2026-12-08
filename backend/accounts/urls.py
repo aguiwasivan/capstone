@@ -3,6 +3,8 @@ from rest_framework_simplejwt.views import TokenRefreshView
 
 from .views import (
     AgentSalesPipelineForecastView,
+    ApprovedReservationListView,
+    ApprovedReservationMoveToSalesView,
     BlueprintDetailView,
     BlueprintListView,
     BlueprintLotDetailView,
@@ -83,6 +85,8 @@ urlpatterns = [
     path('reservation-agents/', ReservationAgentOptionsView.as_view()),
     path('reservation-requests/<int:pk>/agent/', ReservationAgentAssignmentView.as_view()),
     path('reservation-requests/', ReservationRequestListCreateView.as_view()),
+    path('approved-reservations/', ApprovedReservationListView.as_view()),
+    path('approved-reservations/<int:pk>/move-to-sales/', ApprovedReservationMoveToSalesView.as_view()),
     path('reservation-requests/<int:pk>/approve/', ReservationRequestApproveView.as_view()),
     path('reservation-requests/<int:pk>/decline/', ReservationRequestDeclineView.as_view()),
     path('notifications/', NotificationListView.as_view()),

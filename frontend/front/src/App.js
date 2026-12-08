@@ -28,6 +28,7 @@ const ReservationAnalytics = lazy(() => import("./pages/shared/ReservationAnalyt
 const TopPerformingAgentsAnalytics = lazy(() => import("./pages/shared/TopPerformingAgentsAnalytics"));
 const AnalyticsDashboard = lazy(() => import("./pages/shared/AnalyticsDashboard"));
 const SalesTransactions = lazy(() => import("./pages/shared/SalesTransactions"));
+const ApprovedReservations = lazy(() => import("./pages/shared/ApprovedReservations"));
 const AgentDashboard = lazy(() => import("./pages/agents/Dashboard"));
 const PropertyTrippings = lazy(() => import("./pages/shared/PropertyTrippings"));
 const Reports = lazy(() => import("./pages/admin/Reports"));
@@ -51,15 +52,6 @@ function RoleAccess({ user, allowedRoles, children }) {
   return children;
 }
 
-function monitoringLinks(basePath, { includeNotifications = false } = {}) {
-  return [
-    { label: "Reports", to: `${basePath}/reports`, group: "Reports & Analytics", icon: "BarChart3" },
-    ...(includeNotifications
-      ? [{ label: "Notifications", to: `${basePath}/notifications`, group: "Monitoring", icon: "Bell", showUnreadBadge: true }]
-      : []),
-  ];
-}
-
 function AppRoutes() {
   const { user } = useContext(AuthContext);
 
@@ -77,19 +69,7 @@ function AppRoutes() {
         path="/admin"
         element={
           <ProtectedRoute user={user} role="admin">
-            <RoleLayout
-              roleName="Admin"
-              basePath="/admin"
-              links={[
-                { label: "Dashboard", to: "/admin/dashboard", group: "Main", icon: "LayoutDashboard" },
-                { label: "Lot Visualization", to: "/admin/properties", group: "Property Management", icon: "Map" },
-                { label: "Sales Transactions", to: "/admin/sales", group: "Sales & Commissions", icon: "BadgeDollarSign" },
-                { label: "Property Trippings", to: "/admin/trippings", group: "Monitoring", icon: "Inbox" },
-                ...monitoringLinks("/admin", { includeNotifications: true }),
-                { label: "Users", to: "/admin/users", group: "User Management", icon: "Users" },
-                { label: "Profile", to: "/admin/profile", group: "Account", icon: "UserCog" },
-              ]}
-            />
+            <RoleLayout roleName="Admin" basePath="/admin" />
           </ProtectedRoute>
         }
       >
@@ -99,6 +79,7 @@ function AppRoutes() {
         <Route path="properties" element={<Properties />} />
         <Route path="blueprints" element={<Navigate to="/admin/properties" replace />} />
         <Route path="notifications" element={<Notifications />} />
+        <Route path="approved-reservations" element={<ApprovedReservations />} />
         <Route path="sales" element={<SalesTransactions />} />
         <Route path="trippings" element={<PropertyTrippings />} />
         <Route path="reports" element={<ReportsRoute />} />
@@ -124,6 +105,7 @@ function AppRoutes() {
         <Route path="blueprint" element={<Navigate to="/client/lot" replace />} />
         <Route path="reservations" element={<Reservations />} />
         <Route path="trippings" element={<PropertyTrippings />} />
+        <Route path="notifications" element={<Notifications />} />
         <Route path="profile" element={<Profile />} />
       </Route>
 
@@ -132,19 +114,7 @@ function AppRoutes() {
         path="/manager"
         element={
           <ProtectedRoute user={user} role="manager">
-            <RoleLayout
-              roleName="Manager"
-              basePath="/manager"
-              links={[
-                { label: "Dashboard", to: "/manager/dashboard", group: "Main", icon: "LayoutDashboard" },
-                { label: "Lot Visualization", to: "/manager/properties", group: "Property Management", icon: "Map" },
-                { label: "Sales Transactions", to: "/manager/sales", group: "Sales & Commissions", icon: "BadgeDollarSign" },
-                ...monitoringLinks("/manager"),
-                { label: "Reservation Requests", to: "/manager/requests", group: "Client Management", icon: "Inbox" },
-                { label: "Property Trippings", to: "/manager/trippings", group: "Client Management", icon: "Inbox" },
-                { label: "Profile", to: "/manager/profile", group: "Account", icon: "User" },
-              ]}
-            />
+            <RoleLayout roleName="Manager" basePath="/manager" />
           </ProtectedRoute>
         }
       >
@@ -154,6 +124,7 @@ function AppRoutes() {
         <Route path="sales" element={<SalesTransactions />} />
         <Route path="requests" element={<ReservationRequests reviewerRole="Manager" />} />
         <Route path="trippings" element={<PropertyTrippings />} />
+        <Route path="notifications" element={<Notifications />} />
         <Route
           path="reports"
           element={
@@ -193,18 +164,7 @@ function AppRoutes() {
         path="/broker"
         element={
           <ProtectedRoute user={user} role="broker">
-            <RoleLayout
-              roleName="Broker"
-              basePath="/broker"
-              links={[
-                { label: "Dashboard", to: "/broker/dashboard", group: "Main", icon: "LayoutDashboard" },
-                { label: "Lot Visualization", to: "/broker/properties", group: "Property Management", icon: "Map" },
-                { label: "Sales Transactions", to: "/broker/sales", group: "Sales & Commissions", icon: "BadgeDollarSign" },
-                { label: "Reservation Requests", to: "/broker/requests", group: "Client Management", icon: "Inbox" },
-                { label: "Property Trippings", to: "/broker/trippings", group: "Client Management", icon: "Inbox" },
-                { label: "Profile", to: "/broker/profile", group: "Account", icon: "User" },
-              ]}
-            />
+            <RoleLayout roleName="Broker" basePath="/broker" />
           </ProtectedRoute>
         }
       >
@@ -214,6 +174,7 @@ function AppRoutes() {
         <Route path="sales" element={<SalesTransactions />} />
         <Route path="requests" element={<ReservationRequests reviewerRole="Broker" />} />
         <Route path="trippings" element={<PropertyTrippings />} />
+        <Route path="notifications" element={<Notifications />} />
         <Route path="reports" element={<AccessDenied />} />
         <Route path="profile" element={<Profile />} />
       </Route>
@@ -222,18 +183,7 @@ function AppRoutes() {
         path="/agent"
         element={
           <ProtectedRoute user={user} role="agent">
-            <RoleLayout
-              roleName="Agent"
-              basePath="/agent"
-              links={[
-                { label: "Dashboard", to: "/agent/dashboard", group: "Main", icon: "LayoutDashboard" },
-                { label: "Lot Visualization", to: "/agent/properties", group: "Property Management", icon: "Map" },
-                { label: "Sales Transactions", to: "/agent/sales", group: "Sales & Commissions", icon: "BadgeDollarSign" },
-                { label: "Reservation Requests", to: "/agent/requests", group: "Client Management", icon: "Inbox" },
-                { label: "Property Trippings", to: "/agent/trippings", group: "Client Management", icon: "Inbox", showTrippingBadge: true },
-                { label: "Profile", to: "/agent/profile", group: "Account", icon: "User" },
-              ]}
-            />
+            <RoleLayout roleName="Agent" basePath="/agent" />
           </ProtectedRoute>
         }
       >
@@ -243,6 +193,7 @@ function AppRoutes() {
         <Route path="sales" element={<SalesTransactions />} />
         <Route path="requests" element={<ReservationRequests reviewerRole="Agent" canReview={false} />} />
         <Route path="trippings" element={<PropertyTrippings />} />
+        <Route path="notifications" element={<Notifications />} />
         <Route path="reports" element={<AccessDenied />} />
         <Route path="profile" element={<Profile />} />
       </Route>

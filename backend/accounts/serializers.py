@@ -609,6 +609,7 @@ class ReservationRequestSerializer(serializers.ModelSerializer):
     reviewed_by_username = serializers.CharField(source='reviewed_by.username', read_only=True)
     reviewed_by_full_name = serializers.SerializerMethodField()
     reviewed_by_role = serializers.CharField(source='reviewed_by.role', read_only=True)
+    moved_to_sales_by_name = serializers.SerializerMethodField()
 
     def get_client_full_name(self, reservation):
         return reservation.client.get_full_name().strip() or reservation.client.username
@@ -622,6 +623,12 @@ class ReservationRequestSerializer(serializers.ModelSerializer):
         if not reviewer:
             return ''
         return reviewer.get_full_name().strip() or reviewer.username
+
+    def get_moved_to_sales_by_name(self, reservation):
+        user = reservation.moved_to_sales_by
+        if not user:
+            return ''
+        return user.get_full_name().strip() or user.username
 
     class Meta:
         model = ReservationRequest
@@ -643,6 +650,9 @@ class ReservationRequestSerializer(serializers.ModelSerializer):
             'reviewed_by_role',
             'created_at',
             'reviewed_at',
+            'moved_to_sales_at',
+            'moved_to_sales_by',
+            'moved_to_sales_by_name',
         ]
         read_only_fields = [
             'assigned_agent',
@@ -651,6 +661,8 @@ class ReservationRequestSerializer(serializers.ModelSerializer):
             'reviewed_by',
             'created_at',
             'reviewed_at',
+            'moved_to_sales_at',
+            'moved_to_sales_by',
         ]
 
 

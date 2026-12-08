@@ -28,6 +28,7 @@ const approvedReservation = {
   reviewed_by_username: "broker.ana",
   reviewed_by_full_name: "Ana Broker",
   reviewed_by_role: "broker",
+  moved_to_sales_at: "2026-12-09T01:00:00Z",
   lot: {
     id: 31,
     block: "B",
@@ -37,14 +38,13 @@ const approvedReservation = {
   },
 };
 
-test("eligible reservations exclude non-approved and already converted records", () => {
+test("eligible reservations include only approved records explicitly moved to Sales", () => {
   const reservations = [
     approvedReservation,
     { ...approvedReservation, id: 18, status: "pending" },
-    { ...approvedReservation, id: 19, status: "declined" },
-    { ...approvedReservation, id: 20, status: "approved" },
+    { ...approvedReservation, id: 19, moved_to_sales_at: null },
   ];
-  expect(eligibleReservations(reservations, [{ reservation: 20 }])).toEqual([approvedReservation]);
+  expect(eligibleReservations(reservations)).toEqual([approvedReservation]);
 });
 
 test("reservation search covers full name, username, and property relationship fields", () => {
@@ -84,7 +84,7 @@ test("approving broker comes only from a broker reservation reviewer", () => {
 test("searchable reservation picker renders structured details and populates the sales form", async () => {
   global.IS_REACT_ACT_ENVIRONMENT = true;
   api.get.mockImplementation((url) => {
-    if (url === "reservation-requests/") return Promise.resolve({ data: [approvedReservation] });
+    if (url === "approved-reservations/?state=moved") return Promise.resolve({ data: [approvedReservation] });
     if (url === "users/") return Promise.resolve({ data: [] });
     return Promise.resolve({ data: [] });
   });
