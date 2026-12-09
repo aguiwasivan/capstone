@@ -61,6 +61,30 @@ class AvailableLotsDirectoryTests(APITestCase):
                 response = self.directory(search=search)
                 self.assertIn(expected_id, [row['id'] for row in response.data['results']])
 
+    def test_field_specific_searches_use_exact_numeric_matching(self):
+        block_ten = Lot.objects.create(
+            subdivision=self.cotta, block='Block 10', lot_number=2,
+            area=50, price=Decimal('170000.00'), status='available',
+        )
+        cases = [
+            ('block', '3', [self.cotta_lot.id]),
+            ('lot_number', '2', [block_ten.id]),
+            ('area', '50', [block_ten.id]),
+            ('price', 'PHP 170,000', [block_ten.id]),
+        ]
+        for search_field, search, expected_ids in cases:
+            with self.subTest(search_field=search_field):
+                response = self.directory(search=search, search_field=search_field)
+                self.assertEqual([row['id'] for row in response.data['results']], expected_ids)
+
+    def test_field_specific_search_combines_with_subdivision(self):
+        Lot.objects.create(
+            subdivision=self.st_jude, block='Block 3', lot_number=99,
+            area=99, price=Decimal('99000.00'), status='available',
+        )
+        response = self.directory(subdivision_id=self.cotta.id, search='3', search_field='block')
+        self.assertEqual([row['id'] for row in response.data['results']], [self.cotta_lot.id])
+
     def test_empty_results_and_pagination(self):
         empty = self.directory(search='does-not-exist')
         self.assertEqual(empty.data['results'], [])

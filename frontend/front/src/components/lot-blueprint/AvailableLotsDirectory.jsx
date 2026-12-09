@@ -2,6 +2,13 @@ import { useEffect, useState } from "react";
 import api from "../../api";
 
 const SEARCH_DEBOUNCE_MS = 350;
+const SEARCH_FILTERS = {
+  all: { label: "All Fields", placeholder: "Search block, lot, sqm, or price..." },
+  block: { label: "Block", placeholder: "Enter an exact block number..." },
+  lot_number: { label: "Lot Number", placeholder: "Enter an exact lot number..." },
+  area: { label: "Area (SQM)", placeholder: "Enter an exact area in sqm..." },
+  price: { label: "Selling Price", placeholder: "Enter an exact selling price..." },
+};
 
 function peso(value) {
   const numeric = Number(value);
@@ -16,10 +23,12 @@ export default function AvailableLotsDirectory({ refreshVersion = 0 }) {
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [subdivisionId, setSubdivisionId] = useState("");
+  const [searchField, setSearchField] = useState("all");
   const [page, setPage] = useState(1);
   const [payload, setPayload] = useState({ results: [], subdivisions: [], count: 0, total_pages: 1 });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const activeSearchField = debouncedSearch ? searchField : "all";
 
   useEffect(() => {
     const timer = window.setTimeout(() => setDebouncedSearch(search.trim()), SEARCH_DEBOUNCE_MS);
@@ -35,6 +44,7 @@ export default function AvailableLotsDirectory({ refreshVersion = 0 }) {
         available: true,
         subdivision_id: subdivisionId || undefined,
         search: debouncedSearch || undefined,
+        search_field: activeSearchField !== "all" ? activeSearchField : undefined,
         page,
         page_size: 25,
       },
@@ -50,12 +60,13 @@ export default function AvailableLotsDirectory({ refreshVersion = 0 }) {
       if (!controller.signal.aborted) setLoading(false);
     });
     return () => controller.abort();
-  }, [debouncedSearch, page, refreshVersion, subdivisionId]);
+  }, [activeSearchField, debouncedSearch, page, refreshVersion, subdivisionId]);
 
   const clearFilters = () => {
     setSearch("");
     setDebouncedSearch("");
     setSubdivisionId("");
+    setSearchField("all");
     setPage(1);
   };
 
@@ -72,14 +83,19 @@ export default function AvailableLotsDirectory({ refreshVersion = 0 }) {
           {(payload.subdivisions || []).map((subdivision) => <option key={subdivision.id} value={subdivision.id}>{subdivision.name}</option>)}
         </select>
       </label>
-      <label className="available-lots-search">Search
-        <input value={search} placeholder="Search block, lot, sqm, or price..." onChange={(event) => { setSearch(event.target.value); setPage(1); }} />
+      <label>Filter By
+        <select value={searchField} onChange={(event) => { setSearchField(event.target.value); setPage(1); }}>
+          {Object.entries(SEARCH_FILTERS).map(([value, option]) => <option key={value} value={value}>{option.label}</option>)}
+        </select>
       </label>
-      <button type="button" onClick={clearFilters} disabled={!search && !subdivisionId}>Clear filters</button>
+      <label className="available-lots-search">Search
+        <input value={search} inputMode={searchField === "all" ? "search" : "decimal"} placeholder={SEARCH_FILTERS[searchField].placeholder} onChange={(event) => { setSearch(event.target.value); setPage(1); }} />
+      </label>
+      <button type="button" onClick={clearFilters} disabled={!search && !subdivisionId && searchField === "all"}>Clear filters</button>
     </div>
     {error && <p className="available-lots-message error" role="alert">{error}</p>}
     {loading && <p className="available-lots-message" role="status">Loading available lots...</p>}
-    {!loading && !error && !(payload.results || []).length && <p className="available-lots-message" role="status">No available lots found.</p>}
+    {!loading && !error && !(payload.results || []).length && <div className="available-lots-empty" role="status"><span aria-hidden="true">&#x2315;</span><div><strong>No matching available lots</strong><p>Try adjusting your subdivision, filter type, or search value.</p></div></div>}
     {!error && (payload.results || []).length > 0 && <div className="available-lots-table-wrap">
       <table>
         <caption className="sr-only">Available lots from the CityFavor database</caption>

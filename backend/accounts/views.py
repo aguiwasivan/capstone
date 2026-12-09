@@ -8,6 +8,7 @@ import re
 import uuid
 from collections import Counter, defaultdict
 from datetime import datetime, timedelta
+from decimal import Decimal, InvalidOperation
 from urllib.parse import quote
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
@@ -1243,7 +1244,24 @@ class LotListView(APIView):
                 lots = lots.filter(subdivision_id=subdivision_id)
 
             search = request.query_params.get('search', '').strip()
-            if search:
+            search_field = request.query_params.get('search_field', 'all').strip().lower()
+            if search and search_field in {'block', 'lot_number', 'area', 'price'}:
+                numeric_search = re.sub(r'[^0-9.\-]+', '', search)
+                try:
+                    numeric_value = Decimal(numeric_search)
+                except (InvalidOperation, ValueError):
+                    lots = lots.none()
+                else:
+                    if search_field == 'block':
+                        block_value = format(numeric_value, 'f').rstrip('0').rstrip('.') if numeric_value % 1 else format(numeric_value, '.0f')
+                        lots = lots.filter(Q(block__iexact=block_value) | Q(block__iexact=f'Block {block_value}'))
+                    elif search_field == 'lot_number':
+                        lots = lots.filter(lot_number=numeric_value)
+                    elif search_field == 'area':
+                        lots = lots.filter(area=numeric_value)
+                    else:
+                        lots = lots.filter(price=numeric_value)
+            elif search:
                 normalized_search = re.sub(r'(?i)\b(block|lot|sqm|sq\.?\s*m\.?)', ' ', search)
                 normalized_search = re.sub(r'[^0-9A-Za-z.\-]+', '', normalized_search)
                 if normalized_search:

@@ -34,7 +34,7 @@ afterEach(async () => {
 test("renders database lots and subdivision options", () => {
   expect(host.textContent).toContain("₱1,200,000.00");
   expect([...host.querySelectorAll("option")].map((option) => option.textContent)).toEqual([
-    "All Subdivisions", "Cotta", "ST. JUDE-4B",
+    "All Subdivisions", "Cotta", "ST. JUDE-4B", "All Fields", "Block", "Lot Number", "Area (SQM)", "Selling Price",
   ]);
   expect(host.querySelector(".available-lot-status").textContent).toBe("Available");
 });
@@ -52,10 +52,25 @@ test("combines subdivision filtering with debounced global search", async () => 
   }));
 });
 
+
+test("sends the selected field and updates the search placeholder", async () => {
+  const selects = host.querySelectorAll("select"), input = host.querySelector("input");
+  await act(async () => {
+    selects[1].value = "price";
+    selects[1].dispatchEvent(new Event("change", { bubbles: true }));
+    setInput(input, "170,000");
+  });
+  expect(input.placeholder).toBe("Enter an exact selling price...");
+  await act(async () => new Promise((resolve) => setTimeout(resolve, 400)));
+  expect(api.get).toHaveBeenLastCalledWith("lots/", expect.objectContaining({
+    params: expect.objectContaining({ search: "170,000", search_field: "price" }),
+  }));
+});
+
 test("shows empty state and clears filters", async () => {
   api.get.mockResolvedValue({ data: { ...response, count: 0, results: [] } });
   await act(async () => root.render(<AvailableLotsDirectory refreshVersion={1} />));
-  expect(host.textContent).toContain("No available lots found.");
+  expect(host.textContent).toContain("No matching available lots");
   const input = host.querySelector("input");
   await act(async () => {
     setInput(input, "none");
@@ -63,6 +78,7 @@ test("shows empty state and clears filters", async () => {
   const clear = [...host.querySelectorAll("button")].find((button) => button.textContent === "Clear filters");
   await act(async () => clear.click());
   expect(input.value).toBe("");
+  expect(host.querySelectorAll("select")[1].value).toBe("all");
 });
 
 test("refresh version reloads synchronized availability", async () => {
